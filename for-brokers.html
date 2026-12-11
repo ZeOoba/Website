@@ -396,6 +396,8 @@ body{padding-top:36px}.nav{top:36px!important}
 <script>
 (function(){
   var STRONG_FIT_MIN = 70, PARTIAL_FIT_MIN = 40;
+  // The basis row arrives as a coarse band, never points (audit 2026-12-10 #4).
+  var BASIS_BAND_LABEL = { clears: 'Clears', does_not_clear: 'Does not clear', not_assessed: 'N/A' };
 
   function bandFor(score, gateFailed){
     if(gateFailed) return {cls:'score-card--outside', label:'Outside Core Box'};
@@ -430,7 +432,7 @@ body{padding-top:36px}.nav{top:36px!important}
     (Array.isArray(json.categories) ? json.categories : []).forEach(function(c){
       var row = grid.appendChild(el('div', 'score-row' + (c.excluded ? ' score-row--excluded' : '')));
       row.appendChild(el('span', 'score-row__cat', c.label));
-      row.appendChild(el('span', 'score-row__pts', c.excluded ? 'N/A' : (c.earned + '/' + c.possible)));
+      row.appendChild(el('span', 'score-row__pts', c.band ? (BASIS_BAND_LABEL[c.band] || 'N/A') : (c.excluded ? 'N/A' : (c.earned + '/' + c.possible))));
       row.appendChild(el('span', 'score-row__note', c.note));
     });
     card.appendChild(el('div', 'score-card__disclaimer', 'Automated preliminary estimate — not a commitment or offer.'));

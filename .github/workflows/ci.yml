@@ -78,6 +78,7 @@ jobs:
         run: |
           PY=$(command -v python3 || command -v python)
           "$PY" scripts/test_prepush_confidential_scan.py
+          "$PY" scripts/test_install_prepush_hook.py
 
       # --with-deps installs Linux OS packages; it is meaningless on a Windows
       # runner, which only needs the browser itself.

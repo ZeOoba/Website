@@ -152,3 +152,11 @@ test('pollForScore: an onReady exception falls back to onUnavailable and stops p
   assert.equal(timers, 0, 'a render exception re-armed the poll');
   assert.equal(unavailable, 1);
 });
+
+// Audit 2026-12-10 #4: the basis row arrives as a band, never points.
+test('a basis band row renders its label, never undefined/undefined', async () => {
+  for (const [band, label] of [['clears', 'Clears'], ['does_not_clear', 'Does not clear'], ['not_assessed', 'N/A'], ['bogus', 'N/A']]) {
+    const { card } = await renderWith({ ...READY, categories: [{ key: 'basis', label: 'Basis', band, excluded: band === 'not_assessed', note: 'n' }] });
+    assert.equal(card.findByClass('score-row__pts').textContent, label);
+  }
+});

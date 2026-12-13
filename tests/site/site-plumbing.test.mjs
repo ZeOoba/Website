@@ -231,6 +231,7 @@ test('P15 the privacy policy describes the data flows the code actually has, and
     'credit report, driver’s license', 'credit and background checks you authorize', '_ga_YDSX0RW5HC',
     'Decline', '9510 Persimmon Tree Road, Suite 200', 'Potomac, MD 20854',
   ]) assert.ok(text.includes(needle), `privacy.html must disclose: ${needle}`);
+  assert.match(text, /our contact, property owner, tenant application and broker forms use reCAPTCHA/, 'privacy.html must name every form that uses reCAPTCHA');
   // No invented promises (retention periods, texting commitments, Do Not Track) without Gabriel's say-so.
   assert.doesNotMatch(text, /retain(ed)? for \d|\b\d+ (days|months|years)\b.*(retain|keep)/i, 'no invented retention period');
   assert.doesNotMatch(text, /do not track|reply stop/i, 'texting and Do Not Track commitments are counsel items, not added here');

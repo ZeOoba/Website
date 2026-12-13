@@ -46,6 +46,7 @@ const VALID_DATA = {
   'occupancy-status': 'Owner-occupied',
   'asking-price-expectation': '$2.5M',
   'tcpa-consent': 'yes',
+  'g-recaptcha-response': 'token-that-must-not-leak-into-the-email',
 };
 
 // A forged signature must never write a Netlify Forms row (it would re-fire every submission-created webhook:
@@ -126,6 +127,7 @@ test('notifies BOTH ggoldberg and egoldberg on a valid owner-submission-intake s
   assert.deepEqual(recipients, ['ggoldberg@oxfordra.net', 'egoldberg@oxfordra.net']);
   // Submitted lead detail must reach the mailbox.
   assert.ok(parsed.message.body.content.includes('1100 Rarig Avenue'), 'lead property address must appear in the email body');
+  assert.ok(!parsed.message.body.content.includes('token-that-must-not-leak'), 'the reCAPTCHA token is form plumbing, not lead content');
 }));
 
 test('fails loudly (502, logged) when the notification email send fails', () => withEnv(ENV, async () => {

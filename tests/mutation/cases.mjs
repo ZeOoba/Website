@@ -224,6 +224,10 @@ export const CASES = [
   { id: 'SRC1', what: 'the contact form loses its lead-landing field (Netlify would drop the value)', edits: [['contact.html', dropLine(/<input type="hidden" name="lead-landing" data-lead-source="landing">\r?\n/)]], run: 'leadSource', expect: 'hidden lead-source fields' },
   { id: 'SRC2', what: 'dist: the full referrer URL (with its search query) is kept instead of the hostname', edits: [['dist/script.js', sub('referrer = from.hostname;', 'referrer = document.referrer;')]], run: 'leadSource', expect: 'first touch survives navigation' },
   { id: 'SRC3', what: '/owners becomes a cached-forever 301', edits: [['_redirects', sub('owner-outreach 302', 'owner-outreach 301')]], run: 'leadSource', expect: '/owners is a 302' },
+  // --- reCAPTCHA guard (2026-12-13) -------------------------------------------------------------------------------
+  { id: 'RG1', what: 'dist: the reCAPTCHA guard matches no form, so unsolved forms post', edits: [['dist/script.js', sub('form[data-netlify-recaptcha="true"]', 'form.none')]], run: 'recaptcha', expect: 'nothing is sent until the reCAPTCHA is solved' },
+  { id: 'RG2', what: 'dist: a used token is sent again after a failed send', edits: [['dist/script.js', sub('usedToken = token;', '')]], run: 'recaptcha', expect: 'the used token is not sent again' },
+  { id: 'RG3', what: 'dist: a blocked lease application still wipes the saved draft', edits: [['dist/application-script.js', sub('if(e.defaultPrevented) return;', '')]], run: 'recaptcha', expect: 'keeps the saved draft' },
   // --- owner nav item (2026-11-05) ------------------------------------------------------------------------------
   { id: 'ON1', what: 'dist: nav link padding back to 11px, so the header overflows at 1280px', edits: [['dist/index.html', sub('padding:6px 8px', 'padding:6px 11px')]], run: 'ownerNav', expect: 'fits at 1280px' },
   { id: 'ON3', what: 'dist: nav link padding 9px, which fits headless but not under a Windows scrollbar', edits: [['dist/index.html', sub('padding:6px 8px', 'padding:6px 9px')]], run: 'ownerNav', expect: 'with a 17px scrollbar' },

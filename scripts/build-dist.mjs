@@ -12,6 +12,7 @@
 
 import { promises as fs } from 'node:fs';
 import { stampAssetVersions } from './stamp-asset-versions.mjs';
+import { isolatePreviewOwnerForm } from './preview-owner-form.mjs';
 import path from 'node:path';
 import url from 'node:url';
 import { cspLines, requiredHashes, scriptSrcTokens } from './csp-hashes.mjs';
@@ -145,6 +146,12 @@ async function main() {
   }
   for (const banned of new Set([...BANNED, ...EXPECTED_EXCLUSIONS])) {
     if (await exists(path.join(DIST, banned))) failures.push(`internal path leaked into dist: ${banned}`);
+  }
+
+  // CONTEXT is set by Netlify; production and local builds publish the page unchanged.
+  const ownerPage = path.join(DIST, 'sell-your-building.html');
+  if (await exists(ownerPage)) {
+    await fs.writeFile(ownerPage, isolatePreviewOwnerForm(await fs.readFile(ownerPage, 'utf8'), process.env.CONTEXT));
   }
 
   // /*.css and /*.js ship with a one-year immutable cache (_headers), so the only thing that

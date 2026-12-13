@@ -77,6 +77,8 @@ async function openStep4() {
       else if (el.type === 'tel') el.value = '(555) 555-5555';
       else el.value = 'Test Applicant';
     }
+    // Stand-in for a solved reCAPTCHA; the form does not send without one (recaptcha-guard.test.mjs).
+    const t = document.createElement('textarea'); t.name = 'g-recaptcha-response'; t.value = 'test-token'; t.hidden = true; form.append(t);
   });
   return { page, posts, context };
 }

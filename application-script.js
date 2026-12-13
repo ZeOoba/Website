@@ -206,6 +206,7 @@
     fields.forEach(function(f){
       if(f.type === 'file' || f.type === 'password') return;
       if(f.name === 'bot-field') return;
+      if(f.name === 'g-recaptcha-response') return; // expires in two minutes; restoring it would look solved
       if(f.hasAttribute('data-lead-source')) return; // session-only by policy (script.js fills it each visit)
       if(f.type === 'checkbox' || f.type === 'radio'){
         if(f.checked) data[f.name] = f.value;
@@ -240,7 +241,7 @@
       var ok = window.confirm('We found a saved draft from ' + new Date(data.__savedAt).toLocaleString() + '. Restore it?');
       if(!ok){ localStorage.removeItem(STORAGE_KEY); return; }
       Object.keys(data).forEach(function(k){
-        if(k.indexOf('__') === 0) return;
+        if(k.indexOf('__') === 0 || k === 'g-recaptcha-response') return;
         var el = form.querySelector('[name="' + CSS.escape(k) + '"]');
         if(!el) return;
         if(el.type === 'checkbox') el.checked = !!data[k];
@@ -273,6 +274,7 @@
   // Submit handler — final validation + capture actual submit time + clear draft
   form.addEventListener('submit', function(e){
     if(!validateStep(TOTAL_STEPS)){ e.preventDefault(); return; }
+    if(e.defaultPrevented) return; // script.js blocked it (reCAPTCHA unsolved): keep the saved draft
     var sig = document.getElementById('typed-signature');
     var name = document.getElementById('full-legal-name');
     if(sig && name && sig.value.trim() && name.value.trim()){

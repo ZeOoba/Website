@@ -814,6 +814,79 @@
     }
   });
 })();
+// Blocks every reCAPTCHA-gated form until the check is solved. Netlify rejects an unsolved post, and the
+// pages' own handlers can mistake that for a success. Capture phase, so it runs before those handlers.
+// Keyed on data-netlify-recaptcha because Netlify removes data-netlify from the pages it serves.
+(function () {
+  var MESSAGE_ID = "recaptcha-message",
+    usedToken = "",
+    watcher;
+  function tokenOf(form) {
+    var field = form.querySelector('textarea[name="g-recaptcha-response"]');
+    return field ? field.value.trim() : null; // null: the widget has not loaded
+  }
+  function clearMessage() {
+    clearInterval(watcher);
+    var message = document.getElementById(MESSAGE_ID);
+    if (message) {
+      message.remove();
+    }
+  }
+  function showMessage(form, text) {
+    clearMessage();
+    var widget = form.querySelector(".g-recaptcha, div[data-netlify-recaptcha]"),
+      message = document.createElement("p");
+    message.id = MESSAGE_ID;
+    message.className = "form-error";
+    message.style.cssText = "font-size:14px;margin:0 0 8px";
+    message.setAttribute("role", "alert");
+    message.tabIndex = -1;
+    message.textContent = text;
+    // Above the widget, so one Tab from the focused message reaches the checkbox.
+    if (widget) {
+      widget.parentNode.insertBefore(message, widget);
+    } else {
+      form.appendChild(message);
+    }
+    message.focus({ preventScroll: true });
+    message.scrollIntoView({ block: "center" });
+    watcher = setInterval(function () {
+      if (tokenOf(form)) {
+        clearMessage();
+      }
+    }, 500);
+  }
+  document.addEventListener(
+    "submit",
+    function (event) {
+      var form = event.target;
+      if (!form.matches || !form.matches('form[data-netlify-recaptcha="true"]')) {
+        return;
+      }
+      var token = tokenOf(form);
+      if (token && token !== usedToken) {
+        clearMessage();
+        // Forms with an action leave the page. The others stay after a failed send, and Google
+        // accepts a token only once, so a retry needs a fresh one.
+        if (!form.hasAttribute("action")) {
+          usedToken = token;
+        }
+        return;
+      }
+      event.preventDefault();
+      if (token && window.grecaptcha && window.grecaptcha.reset) {
+        window.grecaptcha.reset();
+      }
+      showMessage(
+        form,
+        null === token
+          ? "Not sent yet: the spam check has not loaded. Please wait a moment and try again. If it does not appear, email info@oxfordra.net or call 301.512.6125."
+          : "Not sent yet: please tick \u201cI\u2019m not a robot\u201d below, then submit again.",
+      );
+    },
+    true,
+  );
+})();
 // Lead source: where this visit started, sent ONLY with a form the visitor submits, so each lead says which
 // channel produced it (a search engine, LoopNet, a mailed owner letter via /owners, ...). It records the first
 // page of the visit with its utm_* tags (every other query parameter is dropped) and the referring site's

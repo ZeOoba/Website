@@ -814,6 +814,109 @@
     }
   });
 })();
+// Blocks every reCAPTCHA-gated form until the check is solved. Netlify rejects an unsolved post, and the
+// pages' own handlers can mistake that for a success. Capture phase, so it runs before those handlers.
+// Keyed on data-netlify-recaptcha because Netlify removes data-netlify from the pages it serves.
+(function () {
+  var MESSAGE_ID = "recaptcha-message",
+    usedToken = "",
+    sentAt = 0, // when a form that leaves the page was last sent
+    watcher;
+  function tokenOf(form) {
+    var field = form.querySelector('textarea[name="g-recaptcha-response"]');
+    return field ? field.value.trim() : null; // null: the widget has not loaded
+  }
+  function resetWidget() {
+    if (window.grecaptcha && window.grecaptcha.reset) {
+      window.grecaptcha.reset();
+    }
+  }
+  function clearMessage() {
+    clearInterval(watcher);
+    var message = document.getElementById(MESSAGE_ID);
+    if (message) {
+      message.remove();
+    }
+  }
+  function showMessage(form, text, passive) {
+    clearMessage();
+    var widget = form.querySelector(".g-recaptcha, div[data-netlify-recaptcha]"),
+      message = document.createElement("p");
+    message.id = MESSAGE_ID;
+    message.className = "form-error";
+    message.style.cssText = "font-size:14px;margin:0 0 8px";
+    message.setAttribute("role", "alert");
+    message.tabIndex = -1;
+    message.textContent = text;
+    // Above the widget, so one Tab from the focused message reaches the checkbox.
+    if (widget) {
+      widget.parentNode.insertBefore(message, widget);
+    } else {
+      form.appendChild(message);
+    }
+    if (passive) {
+      return;
+    }
+    message.focus({ preventScroll: true });
+    message.scrollIntoView({ block: "center" });
+    watcher = setInterval(function () {
+      if (tokenOf(form)) {
+        clearMessage();
+      }
+    }, 500);
+  }
+  document.addEventListener(
+    "submit",
+    function (event) {
+      var form = event.target;
+      if (!form.matches || !form.matches('form[data-netlify-recaptcha="true"]')) {
+        return;
+      }
+      if (form.hasAttribute("action") && Date.now() - sentAt < 60000) {
+        event.preventDefault();
+        showMessage(form, "Still sending. Please wait for the confirmation page.", true);
+        return;
+      }
+      var token = tokenOf(form);
+      if (token && token !== usedToken) {
+        clearMessage();
+        // Google accepts a token only once, so a retry needs a fresh one. Forms with an action are
+        // recorded below instead, once nothing has cancelled the send.
+        if (!form.hasAttribute("action")) {
+          usedToken = token;
+        }
+        return;
+      }
+      event.preventDefault();
+      if (token) {
+        resetWidget();
+      }
+      showMessage(
+        form,
+        null === token
+          ? "Not sent yet: the spam check has not loaded. Please wait a moment and try again. If it does not appear, email info@oxfordra.net or call 301.512.6125."
+          : "Not sent yet: please tick \u201cI\u2019m not a robot\u201d below, then submit again.",
+      );
+    },
+    true,
+  );
+  // Runs after every other submit handler: a native send that nothing cancelled uses up its token.
+  window.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!event.defaultPrevented && form.matches && form.matches('form[data-netlify-recaptcha="true"][action]')) {
+      usedToken = tokenOf(form) || "";
+      sentAt = Date.now();
+    }
+  });
+  // Back button: the browser restores the page with its used check still ticked.
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted && document.querySelector('form[data-netlify-recaptcha="true"]')) {
+      sentAt = 0;
+      clearMessage();
+      resetWidget();
+    }
+  });
+})();
 // Lead source: where this visit started, sent ONLY with a form the visitor submits, so each lead says which
 // channel produced it (a search engine, LoopNet, a mailed owner letter via /owners, ...). It records the first
 // page of the visit with its utm_* tags (every other query parameter is dropped) and the referring site's

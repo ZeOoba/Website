@@ -267,11 +267,12 @@ test('sell-your-building owner form has a honeypot and a wired success state', (
 // channel Gabriel and Eric are emailed from (2026-09-28 lead-reliability pass).
 // Netlify's built-in reCAPTCHA needs BOTH the form attribute and the placeholder
 // element it renders the widget into; either alone silently does nothing.
-test('contact form is reCAPTCHA-gated: form attribute plus the widget placeholder', () => {
-  const form = forms(readFileSync(path.join(ROOT, 'contact.html'), 'utf8')).find((f) => formName(f) === 'contact');
-  assert.ok(form, 'contact form not found');
+for (const [file, name] of [['contact.html', 'contact'], ['sell-your-building.html', 'owner-submission-intake'], ['tenant-application.html', 'commercial-lease-application']]) test(`${name} form is reCAPTCHA-gated: form attribute plus the widget placeholder before the submit button`, () => {
+  const form = forms(readFileSync(path.join(ROOT, file), 'utf8')).find((f) => formName(f) === name);
+  assert.ok(form, `${name} form not found`);
   assert.equal(form.attrs['data-netlify-recaptcha'], 'true', 'form needs data-netlify-recaptcha="true"');
   assert.match(form.body, /<div\b[^>]*data-netlify-recaptcha="true"[^>]*><\/div>/, 'widget placeholder <div data-netlify-recaptcha="true"> missing inside the form');
+  assert.ok(form.body.indexOf('data-netlify-recaptcha="true"') < form.body.indexOf('type="submit"'), 'the widget must come before the submit button');
   assert.match(form.body, /<input\b[^>]*name="bot-field"/, 'the honeypot stays as a second layer');
 });
 

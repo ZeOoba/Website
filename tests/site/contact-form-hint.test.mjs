@@ -142,6 +142,8 @@ for (const [subject, want] of AFTER_SEND) {
       await page.fill('#contact-name', 'Test Person');
       await page.fill('#contact-email', 'test@example.com');
       await page.fill('#contact-message', 'Automated test, nothing is sent.');
+      // Stand-in for a solved reCAPTCHA; the form does not send without one (recaptcha-guard.test.mjs).
+      await page.evaluate(() => { const t = document.createElement('textarea'); t.name = 'g-recaptcha-response'; t.value = 'test-token'; t.hidden = true; document.getElementById('contactForm').append(t); });
       await page.click('#contactForm button[type="submit"]');
       await page.waitForSelector('#contactSuccess', { state: 'visible' });
       assert.equal(posts, 1, 'exactly one simulated POST');

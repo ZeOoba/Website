@@ -206,6 +206,7 @@
     fields.forEach(function(f){
       if(f.type === 'file' || f.type === 'password') return;
       if(f.name === 'bot-field') return;
+      if(f.name === 'g-recaptcha-response') return; // expires in two minutes; restoring it would look solved
       if(f.hasAttribute('data-lead-source')) return; // session-only by policy (script.js fills it each visit)
       if(f.type === 'checkbox' || f.type === 'radio'){
         if(f.checked) data[f.name] = f.value;
@@ -218,7 +219,11 @@
     return data;
   }
 
+  var sent = false; // a late blur must not save the draft again once the application has gone
+  window.addEventListener('pageshow', function(e){ if(e.persisted) sent = false; });
+
   function saveDraft(silent){
+    if(sent && silent) return; // the Save draft button always saves
     try{
       var payload = getDraftPayload();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -240,7 +245,7 @@
       var ok = window.confirm('We found a saved draft from ' + new Date(data.__savedAt).toLocaleString() + '. Restore it?');
       if(!ok){ localStorage.removeItem(STORAGE_KEY); return; }
       Object.keys(data).forEach(function(k){
-        if(k.indexOf('__') === 0) return;
+        if(k.indexOf('__') === 0 || k === 'g-recaptcha-response') return;
         var el = form.querySelector('[name="' + CSS.escape(k) + '"]');
         if(!el) return;
         if(el.type === 'checkbox') el.checked = !!data[k];
@@ -273,6 +278,20 @@
   // Submit handler — final validation + capture actual submit time + clear draft
   form.addEventListener('submit', function(e){
     if(!validateStep(TOTAL_STEPS)){ e.preventDefault(); return; }
+    if(e.defaultPrevented){ // script.js blocked it (reCAPTCHA unsolved): keep the saved draft
+      if(currentStep < TOTAL_STEPS){ // Enter on an early step: its message sits on step 4, out of sight
+        var blocked = document.getElementById('recaptcha-message');
+        if(blocked) blocked.remove();
+        btnNext.click();
+      }
+      return;
+    }
+    // script.js blocks an unsolved reCAPTCHA first, with a fuller message; this covers script.js not loading.
+    if(!(new FormData(form).get('g-recaptcha-response') || '').trim()){
+      e.preventDefault();
+      if(draftStatus) draftStatus.textContent = 'Not sent yet: please tick “I’m not a robot”, then submit again. If you do not see it, email info@oxfordra.net or call 301.512.6125.';
+      return;
+    }
     var sig = document.getElementById('typed-signature');
     var name = document.getElementById('full-legal-name');
     if(sig && name && sig.value.trim() && name.value.trim()){
@@ -285,6 +304,7 @@
     var ts = document.getElementById('submission-timestamp');
     if(ts) ts.value = new Date().toISOString();
     try{ localStorage.removeItem(STORAGE_KEY); } catch(e){}
+    sent = true;
   });
 
   /* ---------- Init ---------- */

@@ -116,7 +116,7 @@ exports.handler = async (event, { fetchImpl = fetch } = {}) => {
 
   const fields = {};
   for (const [key, value] of Object.entries(data)) {
-    if (key === 'bot-field' || key === 'form-name') continue;
+    if (key === 'bot-field' || key === 'form-name' || key === 'g-recaptcha-response') continue;
     fields[key] = sanitizeField(String(value), 500);
   }
 

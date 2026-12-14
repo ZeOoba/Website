@@ -394,6 +394,7 @@ Classify it in `scripts/build-dist.mjs`: `SITE_FILES` to publish, or `EXPECTED_E
 
 - Every lead form needs the hidden `lead-landing` and `lead-referrer` inputs, declared in its Netlify form (`tests/site/lead-source.test.mjs`).
 - Netlify drops undeclared fields, so keep the hidden form declaration and the live form in sync.
+- Netlify keeps one settings record per form name for the whole site, shared by production and previews, including "requires reCAPTCHA". Preview builds therefore publish the owner form as `owner-submission-intake-preview` (`scripts/preview-owner-form.mjs`), so a preview cannot change the live form.
 - A notify function runs only when a form-notification hook in the Netlify UI points at it. After any change, run `node scripts/check-form-hooks.mjs`.
 
 ### Adding a third-party origin

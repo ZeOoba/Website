@@ -198,6 +198,8 @@ body{padding-top:36px}.nav{top:36px!important}
 
 <!-- Contact Form + Info -->
 <style>
+/* Google's reCAPTCHA box is a fixed 304px; narrower columns need it smaller */
+@media (max-width:351px){.g-recaptcha{zoom:.89}}
 .contact-routes{margin-top:32px;padding-top:24px;border-top:1px solid var(--divider)}
 .contact-routes h3{font-family:var(--font-body);font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--gold-accessible);margin-bottom:12px}
 .contact-routes a{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--light-gray);color:var(--navy);font-size:15px}
@@ -358,6 +360,12 @@ body{padding-top:36px}.nav{top:36px!important}
     var success = document.getElementById('contactSuccess');
     var errorBox = document.getElementById('contactError');
     errorBox.style.display = 'none';
+    // script.js blocks an unsolved reCAPTCHA first, with a fuller message; this covers script.js not loading.
+    if(!(new FormData(form).get('g-recaptcha-response') || '').trim()){
+      errorBox.textContent = 'Not sent yet: please tick “I’m not a robot”, then submit again. If you do not see it, email info@oxfordra.net or call 301.512.6125.';
+      errorBox.style.display = '';
+      return;
+    }
     btn.disabled = true;
     btn.textContent = 'Sending…';
 

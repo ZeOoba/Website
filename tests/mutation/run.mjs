@@ -8,8 +8,15 @@
 // (or, for legitimate variants, to keep passing). The checkout itself is never
 // written.
 //
+// A case that names the test it expects to fail runs only the tests whose name
+// contains that text, not the whole file. Each such selection first runs on the
+// unmodified copy, where a named test must pass: a name that matches no test, or
+// a test that cannot pass on its own, fails the run instead of proving nothing.
+//
 // Options:
 //   --only <regex>        run only cases whose id or description matches
+//   --shard <i>/<n>       run every n-th case starting at the i-th (CI splits the
+//                         catalog this way; together the n shards run every case once)
 //   --require-rendered    treat skipped browser cases as a failure (CI)
 //   --keep                leave the temp copy behind for inspection
 //
@@ -29,6 +36,12 @@ const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
 const onlyAt = args.indexOf('--only');
 const ONLY = onlyAt >= 0 ? new RegExp(args[onlyAt + 1], 'i') : null;
+const shardAt = args.indexOf('--shard');
+const [SHARD, SHARDS] = shardAt >= 0 ? (args[shardAt + 1] ?? '').split('/').map(Number) : [1, 1];
+if (!(Number.isInteger(SHARD) && Number.isInteger(SHARDS) && SHARD >= 1 && SHARD <= SHARDS)) {
+  console.log('usage: --shard <i>/<n>, with 1 <= i <= n');
+  process.exit(1);
+}
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TMP = mkdtempSync(path.join(os.tmpdir(), 'ora-mutation-'));
@@ -78,8 +91,6 @@ const CMDS = {
   listings: test('listings-ui.test.mjs'),
   leadSource: test('lead-source.test.mjs'),
   recaptcha: test('recaptcha-guard.test.mjs'),
-  // recaptchaFit runs only the two quick phone-width tests (the whole file takes over a minute).
-  recaptchaFit: ['--test', '--test-reporter=spec', '--test-name-pattern=fits a 320px phone', 'tests/site/recaptcha-guard.test.mjs'],
   leaseDraft: test('lease-draft.test.mjs'),
   ownerNav: test('owner-nav.test.mjs'),
   formsGuard: ['--test', '--test-reporter=spec', 'tests/functions/forms-guard.test.js'],
@@ -97,11 +108,14 @@ const CMDS = {
   // probe: the build must pass AND not ship the dot-file
   buildNoDotfile: ['-e', "require('child_process').execFileSync(process.execPath,['scripts/build-dist.mjs'],{stdio:'ignore'});if(require('fs').existsSync('dist/resources/.draft-notes')){console.error('dot-file shipped');process.exit(1)}"],
 };
-const run = (cmd) => {
-  const r = spawnSync(process.execPath, CMDS[cmd], { cwd: COPY, encoding: 'utf8', timeout: 600_000, env: cmd === 'leakFast' ? { ...process.env, LEAK_GATE_FAST: '1' } : process.env });
+// The test names a case's `expect` selects, or null to run the whole command.
+const named = (c) => (c.expect !== 'PASS' && c.expect !== 'FAIL' && CMDS[c.run][0] === '--test' ? c.expect : null);
+const run = (cmd, name = null) => {
+  const only = name === null ? [] : [`--test-name-pattern=${name.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}`];
+  const r = spawnSync(process.execPath, [...only, ...CMDS[cmd]], { cwd: COPY, encoding: 'utf8', timeout: 600_000, env: cmd === 'leakFast' ? { ...process.env, LEAK_GATE_FAST: '1' } : process.env });
   const out = (r.stdout || '') + (r.stderr || '') + (r.error ? `\n${r.error.message}` : '');
-  const failed = [...new Set([...out.matchAll(/^\s*✖ (.+?) \(\d/gm)].map((m) => m[1]))];
-  return { status: r.status, failed, out };
+  const names = (mark) => [...new Set([...out.matchAll(new RegExp(`^\\s*${mark} (.+?) \\(\\d.*$`, 'gm'))].filter((m) => !/# SKIP/.test(m[0])).map((m) => m[1]))];
+  return { status: r.status, failed: names('✖'), passed: names('✔'), out };
 };
 
 const tally = { killed: 0, survived: 0, passed: 0, wronglyFailed: 0, stale: 0, skipped: 0 };
@@ -113,12 +127,25 @@ for (const step of [['scripts/build-listings.mjs', '--check'], ['scripts/build-k
   const r = spawnSync(process.execPath, step, { cwd: COPY, encoding: 'utf8' });
   if (r.status !== 0) { console.log(`build step failed: ${step.join(' ')}\n${(r.stdout || '') + (r.stderr || '')}`); process.exit(1); }
 }
+const BROWSER_CMDS = ['nav', 'budget', 'listings', 'cspPages', 'recaptcha', 'leaseDraft', 'ownerNav', 'leadSource'];
+const skips = (c) => BROWSER_CMDS.includes(c.run) && !HAVE_BROWSER;
+const label = (c) => `${c.id} ${c.what}`;
+const selected = CASES.filter((c) => !ONLY || ONLY.test(label(c))).filter((_, i) => i % SHARDS === SHARD - 1);
+console.log(`${selected.length} of ${CASES.length} cases${SHARDS > 1 ? ` (shard ${SHARD} of ${SHARDS})` : ''}`);
 let baselineBad = 0;
 console.log('== baseline (unmodified copy)');
-for (const cmd of ['forms', 'integ', 'seo', 'csp', 'leak', 'verify', ...(HAVE_BROWSER ? ['nav', 'budget', 'listings', 'cspPages'] : [])]) {
-  const r = run(cmd);
-  console.log(`  ${cmd}: exit ${r.status}`);
-  if (r.status !== 0) { baselineBad++; console.log(r.out.slice(-2500)); }
+const seen = new Set();
+for (const c of selected) {
+  // build and the two build probes report on a broken copy, so they have no green baseline.
+  if (skips(c) || c.run.startsWith('build')) continue;
+  const name = named(c);
+  const key = JSON.stringify([c.run, name]);
+  if (seen.has(key)) continue;
+  seen.add(key);
+  const r = run(c.run, name);
+  const ran = name === null || r.passed.some((t) => t.includes(name));
+  console.log(`  ${c.run}${name === null ? '' : ` "${name}"`}: exit ${r.status}${ran ? '' : ', NO TEST OF THAT NAME PASSED'}`);
+  if (r.status !== 0 || !ran) { baselineBad++; console.log(`  (first needed by ${c.id})`); console.log(r.out.slice(-2500)); }
 }
 if (baselineBad) {
   console.log('\nFAIL: the baseline is red, so no mutation result would mean anything.');
@@ -127,10 +154,8 @@ if (baselineBad) {
 
 // --- cases ------------------------------------------------------------------------------
 console.log('== mutations');
-for (const c of CASES) {
-  const label = `${c.id} ${c.what}`;
-  if (ONLY && !ONLY.test(label)) continue;
-  if (['nav', 'budget', 'listings', 'cspPages'].includes(c.run) && !HAVE_BROWSER) { problem('skipped', `SKIPPED  ${label} (no playwright)`); continue; }
+for (const c of selected) {
+  if (skips(c)) { problem('skipped', `SKIPPED  ${label(c)} (no playwright)`); continue; }
   const saved = [];
   let r;
   try {
@@ -142,9 +167,9 @@ for (const c of CASES) {
       saved.push([p, orig]);
       writeFileSync(p, next);
     }
-    r = run(c.run);
+    r = run(c.run, named(c));
   } catch (e) {
-    problem('stale', `STALE    ${label}: ${e.message}`);
+    problem('stale', `STALE    ${label(c)}: ${e.message}`);
     continue;
   } finally {
     for (const [p, orig] of saved.reverse()) orig === null ? unlinkSync(p) : writeFileSync(p, orig);
@@ -152,10 +177,10 @@ for (const c of CASES) {
   }
   const tag = `[${c.run} exit ${r.status}] failed=${JSON.stringify(r.failed)}`;
   if (c.expect === 'PASS') {
-    r.status === 0 ? (tally.passed++, console.log(`PASSED   ${label} ${tag}`)) : problem('wronglyFailed', `WRONGLY FAILED ${label} ${tag}`, r.out);
+    r.status === 0 ? (tally.passed++, console.log(`PASSED   ${label(c)} ${tag}`)) : problem('wronglyFailed', `WRONGLY FAILED ${label(c)} ${tag}`, r.out);
   } else {
     const hit = c.expect === 'FAIL' || r.failed.some((t) => t.includes(c.expect));
-    r.status !== 0 && hit ? (tally.killed++, console.log(`KILLED   ${label} ${tag}`)) : problem('survived', `SURVIVED ${label} (wanted a failure in "${c.expect}") ${tag}`, r.out);
+    r.status !== 0 && hit ? (tally.killed++, console.log(`KILLED   ${label(c)} ${tag}`)) : problem('survived', `SURVIVED ${label(c)} (wanted a failure in "${c.expect}") ${tag}`, r.out);
   }
 }
 

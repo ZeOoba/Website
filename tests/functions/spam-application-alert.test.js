@@ -56,7 +56,7 @@ function fakeStore({ readFails = false, writeFails = false, openFails = false, h
   };
 }
 
-/** Newest first and paged, like the live API. */
+/** Serves `spam` in the order given, paged. The live API's sort order is not documented. */
 function harness({ spam = [], forms = [FORM], formsStatus = 200, spamStatus = 200, store = fakeStore(), mailFails = false, token = 'tok', at = NOW, elapsedMs = 0 } = {}) {
   const mails = [];
   const calls = [];
@@ -231,6 +231,13 @@ test('old junk alone does not raise the too-many notice', async () => {
   const h = harness({ spam: Array.from({ length: 400 }, (_, i) => held(`junk${i}`, 30 * DAY)) });
   await h.run();
   assert.equal(h.mails.length, 0);
+});
+
+test('oldest-first pages full of old junk still raise the too-many notice', async () => {
+  const spam = [...Array.from({ length: 300 }, (_, i) => held(`junk${i}`, (60 * DAY) - i * HOUR)), held('new', MIN)];
+  const h = harness({ spam });
+  await h.run();
+  assert.match(h.mails[0].subject, /needs attention/);
 });
 
 test('a run that is already slow leaves the too-many notice to the next one', async () => {

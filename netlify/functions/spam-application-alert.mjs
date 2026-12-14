@@ -73,7 +73,8 @@ async function apiGet(path, { token, fetchImpl, signal }) {
   return body;
 }
 
-// `truncated`: every page was full and the last still held recent ones, so some recent ones may not have been read.
+// `truncated`: every page was full, and what was not read may be recent: either the last page still held recent ones,
+// or the list runs oldest first (the API's sort order is not documented).
 async function readSpam({ fetchImpl, at }) {
   const token = process.env.FORMS_SPAM_READ_TOKEN;
   if (!token) throw new CheckError('FORMS_SPAM_READ_TOKEN is not set in Netlify.', { permanent: true });
@@ -81,13 +82,18 @@ async function readSpam({ fetchImpl, at }) {
   const form = (await apiGet(`/sites/${SITE_ID}/forms`, api)).find((f) => f.name === FORM_NAME);
   if (!form) throw new CheckError(`Netlify no longer lists a form named ${FORM_NAME}.`, { permanent: true });
   const spam = [];
+  let first;
   for (let page = 1; page <= MAX_PAGES; page++) {
     const rows = await apiGet(`/forms/${form.id}/submissions?state=spam&per_page=${PAGE_SIZE}&page=${page}`, api);
     const recent = rows.filter((s) => at - Date.parse(s.created_at) <= LOOKBACK_MS);
     spam.push(...recent);
-    // No early stop on age: that would rely on the API's sort order, which is not documented.
+    first ??= rows[0];
+    // No early stop on age: that would rely on the sort order.
     if (rows.length < PAGE_SIZE) break;
-    if (page === MAX_PAGES) return { formId: form.id, spam, truncated: recent.length > 0 };
+    if (page === MAX_PAGES) {
+      const oldestFirst = Date.parse(rows.at(-1).created_at) > Date.parse(first.created_at);
+      return { formId: form.id, spam, truncated: recent.length > 0 || oldestFirst };
+    }
   }
   return { formId: form.id, spam, truncated: false };
 }
@@ -166,7 +172,9 @@ export async function runSpamAlert({ fetchImpl = fetch, storeFactory = getStore,
   const canRemember = await remember(store, 'last-ok', at);
   const result = await mailNew(found, { store, at, mail, canRemember });
   // Last, so a slow notice can never cost an applicant's alert. Skipped when late: the next run sends it.
-  if (found.truncated && now() - at < NOTICE_START_LIMIT_MS) {
+  if (found.truncated && now() - at >= NOTICE_START_LIMIT_MS) {
+    console.error('[spam-application-alert] too many held to read them all; notice left to the next run');
+  } else if (found.truncated) {
     await reportFailure(new CheckError(`More than ${PAGE_SIZE * MAX_PAGES} are held, which is more than it reads. Delete the junk ones so real applications are seen.`, { permanent: true }), { store, at, mail });
   }
   return result;

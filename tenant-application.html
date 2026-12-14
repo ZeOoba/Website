@@ -31,9 +31,9 @@
 <link rel="stylesheet" href="/styles.css?v=22" media="print" id="styles-css-async">
 <noscript><link rel="stylesheet" href="/styles.css?v=22"></noscript>
 <script>(function(){var l=document.getElementById("styles-css-async");if(l){requestAnimationFrame(function(){l.media="all";l.removeAttribute("id")})}})();</script>
-<link rel="preload" as="style" href="/application-style.css?v=2">
-<link rel="stylesheet" href="/application-style.css?v=2" media="print" id="application-style-css-async">
-<noscript><link rel="stylesheet" href="/application-style.css?v=2"></noscript>
+<link rel="preload" as="style" href="/application-style.css?v=3">
+<link rel="stylesheet" href="/application-style.css?v=3" media="print" id="application-style-css-async">
+<noscript><link rel="stylesheet" href="/application-style.css?v=3"></noscript>
 <script>(function(){var l=document.getElementById("application-style-css-async");if(l){requestAnimationFrame(function(){l.media="all";l.removeAttribute("id")})}})();</script>
 <script type="application/ld+json">
 {
@@ -220,7 +220,7 @@ body{padding-top:36px}.nav{top:36px!important}
 
 <div class="form-group">
 <label for="building-unit">Which Building / Unit are you interested in leasing? <span class="required">*</span></label>
-<select id="building-unit" name="building-unit" required class="js-listing-select">
+<select id="building-unit" name="building-unit" required class="js-listing-select" data-short-label="Building / Unit">
 <option value="">Select a property...</option>
 <optgroup label="Maryland">
 <option value="29000 Information Lane, Easton, MD">29000 Information Lane &mdash; Easton, MD</option>
@@ -245,12 +245,12 @@ body{padding-top:36px}.nav{top:36px!important}
 
 <div class="form-group" id="buildingUnitOtherGroup" style="display:none">
 <label for="building-unit-other">Please specify the property or address</label>
-<input type="text" id="building-unit-other" name="building-unit-other" placeholder="Property name, address, or suite number">
+<input type="text" id="building-unit-other" name="building-unit-other" data-short-label="Property or address" placeholder="Property name, address, or suite number">
 </div>
 
 <div class="form-group">
 <label for="required-sf">Required Square Footage <span class="required">*</span></label>
-<select id="required-sf" name="required-sf" required>
+<select id="required-sf" name="required-sf" required data-short-label="Square Footage">
 <option value="">Select range...</option>
 <option value="Under 2,000 SF">Under 2,000 SF</option>
 <option value="2,000–5,000 SF">2,000–5,000 SF</option>
@@ -291,8 +291,8 @@ body{padding-top:36px}.nav{top:36px!important}
 <fieldset>
 <legend>Are you working with a broker? <span class="required">*</span></legend>
 <div class="radio-group">
-<label class="radio-label"><input type="radio" name="working-with-broker" value="Yes" required> Yes</label>
-<label class="radio-label"><input type="radio" name="working-with-broker" value="No"> No</label>
+<label class="radio-label"><input type="radio" name="working-with-broker" value="Yes" required data-short-label="Working with a broker"> Yes</label>
+<label class="radio-label"><input type="radio" name="working-with-broker" value="No" data-short-label="Working with a broker"> No</label>
 </div>
 </fieldset>
 </div>
@@ -393,15 +393,15 @@ body{padding-top:36px}.nav{top:36px!important}
 <h3>Landlord 1 <span class="required">*</span></h3>
 <div class="form-group">
 <label for="landlord-1-name">Name <span class="required">*</span></label>
-<input type="text" id="landlord-1-name" name="landlord-1-name" required placeholder="Full name or company">
+<input type="text" id="landlord-1-name" name="landlord-1-name" required data-short-label="Landlord 1 name" placeholder="Full name or company">
 </div>
 <div class="form-group">
 <label for="landlord-1-address">Address <span class="required">*</span></label>
-<input type="text" id="landlord-1-address" name="landlord-1-address" required placeholder="Street, City, State, ZIP">
+<input type="text" id="landlord-1-address" name="landlord-1-address" required data-short-label="Landlord 1 address" placeholder="Street, City, State, ZIP">
 </div>
 <div class="form-group">
 <label for="landlord-1-phone">Phone <span class="required">*</span></label>
-<input type="tel" id="landlord-1-phone" name="landlord-1-phone" required placeholder="(555) 555-5555" maxlength="14" data-mask="phone">
+<input type="tel" id="landlord-1-phone" name="landlord-1-phone" required data-short-label="Landlord 1 phone" placeholder="(555) 555-5555" maxlength="14" data-mask="phone">
 </div>
 </div>
 
@@ -501,7 +501,7 @@ body{padding-top:36px}.nav{top:36px!important}
 
 <div class="form-group">
 <label class="checkbox-label">
-<input type="checkbox" id="agree-terms" name="agree-terms" value="Yes" required>
+<input type="checkbox" id="agree-terms" name="agree-terms" value="Yes" required data-short-label="Certification and authorization">
 <span>I certify the above is true and authorize Oxford Realty Advisors to verify all information and run credit and background checks. I have read and accept the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>. <span class="required">*</span></span>
 </label>
 </div>
@@ -511,6 +511,9 @@ body{padding-top:36px}.nav{top:36px!important}
 </div>
 </div>
 </div>
+
+<!-- WHAT IS MISSING (application-script.js fills it) -->
+<p class="app-step-errors" id="stepErrors" role="alert"></p>
 
 <!-- NAVIGATION BUTTONS -->
 <div class="app-nav">
@@ -577,7 +580,7 @@ body{padding-top:36px}.nav{top:36px!important}
 </div>
 
 <script defer src="/script.js?v=20"></script>
-<script defer src="/application-script.js?v=12"></script>
+<script defer src="/application-script.js?v=13"></script>
 <!-- Analytics: GA4 runs in a Partytown web worker (/assets/partytown/, @qwik.dev/partytown 1.0.5, MIT), so
      gtag.js never parses or executes on the main thread. page_view still comes solely from
      gtag('config'). If the service worker can't start, Partytown's fallbackTimeout (10s) runs both

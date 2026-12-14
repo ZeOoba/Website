@@ -6,8 +6,9 @@
 // new. Releasing it in Netlify ("Mark as verified") fires the normal webhook, so nothing is re-sent from here.
 //
 // Needs FORMS_SPAM_READ_TOKEN, a Netlify personal access token: there is no narrower credential for this API. It
-// dies when it expires or when the owner resets their Netlify password, so every failure that would stop the
-// check is itself mailed to Gabriel, at most once per UTC day.
+// dies when it expires or when the owner resets their Netlify password, so a check that cannot run is itself
+// mailed to Gabriel, at most once per UTC day. Two cases reach only the function log: Graph cannot send, or Blobs
+// is down at the same time (the once-a-day limit cannot be proven, so the notice waits until Blobs is back).
 //
 // Netlify runs schedules on the published deploy only; in a preview, use "Run now" on its Functions page.
 import { getStore } from '@netlify/blobs';
@@ -25,21 +26,40 @@ const FAILURE_TO = ['ggoldberg@oxfordra.net'];
 
 const MINUTE = 60_000;
 const LOOKBACK_MS = 14 * 24 * 60 * MINUTE; // long enough to catch up after a dead token is replaced
-const STORELESS_LOOKBACK_MS = 20 * MINUTE; // one run plus slack: limits repeats when Blobs is down
+const STORELESS_LOOKBACK_MS = 20 * MINUTE; // one run plus slack: at most one repeat when Blobs cannot remember
 const OUTAGE_MS = 2 * 60 * MINUTE;
 const MAX_PER_MAIL = 20;
-const TIMEOUT_MS = 8000; // two API reads and one mail fit the platform's 30 s limit
+const PAGE_SIZE = 100;
+const MAX_PAGES = 3;
+// The platform kills a run at 30 s. Worst case: 12 s for all API reads, 8 s per mail, and 1.5 s per round of store
+// calls. The Blobs client retries a failing call for about 25 s on its own, so an unbounded one would eat the run.
+const API_TIMEOUT_MS = 12_000;
+const MAIL_TIMEOUT_MS = 8000;
+const STORE_TIMEOUT_MS = 1500;
 
 // `permanent`: will not fix itself, so report it now instead of waiting out OUTAGE_MS.
 class CheckError extends Error {
   constructor(message, { permanent = false } = {}) { super(message); this.permanent = permanent; }
 }
 
-async function apiGet(path, { token, fetchImpl }) {
-  const res = await fetchImpl(`${API}${path}`, {
-    headers: { authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+// Only messages written here are safe to mail, store or log: a malformed token makes fetch throw an error that
+// quotes the whole Authorization header.
+const describe = (err) => (err instanceof CheckError ? err.message : `Netlify could not be reached (${(err && err.name) || 'error'}).`);
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// Every store call is bounded, and a store that will not open fails the call instead of the run.
+function boundedStore(storeFactory, ms) {
+  const call = (method) => (...args) => withTimeout((async () => storeFactory(STORE)[method](...args))(), ms);
+  return { get: call('get'), set: call('set'), delete: call('delete') };
+}
+
+async function apiGet(path, { token, fetchImpl, signal }) {
+  const res = await fetchImpl(`${API}${path}`, { headers: { authorization: `Bearer ${token}` }, signal });
   if (res.status === 401 || res.status === 403) {
     throw new CheckError(`Netlify rejected FORMS_SPAM_READ_TOKEN (${res.status}). It has probably expired, or your Netlify password was reset.`, { permanent: true });
   }
@@ -49,23 +69,32 @@ async function apiGet(path, { token, fetchImpl }) {
   return body;
 }
 
-async function readSpam({ fetchImpl }) {
+// `truncated`: every page read was full, so there may be more that were not read.
+async function readSpam({ fetchImpl, at }) {
   const token = process.env.FORMS_SPAM_READ_TOKEN;
   if (!token) throw new CheckError('FORMS_SPAM_READ_TOKEN is not set in Netlify.', { permanent: true });
-  const form = (await apiGet(`/sites/${SITE_ID}/forms`, { token, fetchImpl })).find((f) => f.name === FORM_NAME);
+  const api = { token, fetchImpl, signal: AbortSignal.timeout(API_TIMEOUT_MS) };
+  const form = (await apiGet(`/sites/${SITE_ID}/forms`, api)).find((f) => f.name === FORM_NAME);
   if (!form) throw new CheckError(`Netlify no longer lists a form named ${FORM_NAME}.`, { permanent: true });
-  return { formId: form.id, spam: await apiGet(`/forms/${form.id}/submissions?state=spam&per_page=100`, { token, fetchImpl }) };
+  const spam = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const rows = await apiGet(`/forms/${form.id}/submissions?state=spam&per_page=${PAGE_SIZE}&page=${page}`, api);
+    spam.push(...rows.filter((s) => at - Date.parse(s.created_at) <= LOOKBACK_MS));
+    // No early stop on age: that would rely on the API's sort order, which is not documented.
+    if (rows.length < PAGE_SIZE) return { formId: form.id, spam, truncated: false };
+  }
+  return { formId: form.id, spam, truncated: true };
 }
 
-async function pickNew(spam, { store, at }) {
-  const age = (s) => at - Date.parse(s.created_at);
-  const recent = spam.filter((s) => age(s) <= LOOKBACK_MS);
+async function pickNew(spam, { store, at, canRemember }) {
+  const newest = () => spam.filter((s) => at - Date.parse(s.created_at) <= STORELESS_LOOKBACK_MS);
+  if (!canRemember) return newest();
   try {
-    const seen = await Promise.all(recent.map((s) => store.get(`mailed-${s.id}`)));
-    return recent.filter((_, i) => seen[i] == null);
+    const seen = await Promise.all(spam.map((s) => store.get(`mailed-${s.id}`)));
+    return spam.filter((_, i) => seen[i] == null);
   } catch (err) {
     console.error('[spam-application-alert] store unreadable; using only the newest submissions', String(err));
-    return recent.filter((s) => age(s) <= STORELESS_LOOKBACK_MS);
+    return newest();
   }
 }
 
@@ -74,9 +103,14 @@ const toApplication = (s) => ({
   fields: Object.fromEntries(Object.entries(s.data || {}).map(([k, v]) => [k, sanitizeField(v, 300)])),
 });
 
-// Bookkeeping writes never fail the run: the mail has already gone.
+// True only for a proven write: an empty etag is a failed one (see signature-alert.mjs). Never fails the run.
 async function remember(store, key, at) {
-  try { await store.set(key, new Date(at).toISOString()); } catch (err) { console.error(`[spam-application-alert] could not record ${key}`, String(err)); }
+  try {
+    const written = await store.set(key, new Date(at).toISOString());
+    if (written && written.etag) return true;
+    console.error(`[spam-application-alert] write of ${key} not confirmed`);
+  } catch (err) { console.error(`[spam-application-alert] could not record ${key}`, String(err)); }
+  return false;
 }
 
 async function reportFailure(err, { store, at, mail }) {
@@ -86,8 +120,8 @@ async function reportFailure(err, { store, at, mail }) {
       const lastOk = Date.parse(await store.get('last-ok'));
       if (at - lastOk < OUTAGE_MS) return;
     }
-    // Create-only, and an empty etag is a failed write (see signature-alert.mjs). Unproven claim: send nothing.
-    const claim = await store.set(key, String(err.message), { onlyIfNew: true });
+    // Create-only, so one run wins the day. Unproven claim: send nothing.
+    const claim = await store.set(key, describe(err), { onlyIfNew: true });
     if (!claim || !claim.modified || !claim.etag) return;
   } catch (storeErr) {
     console.error('[spam-application-alert] store unavailable; failure not mailed', String(storeErr));
@@ -95,10 +129,10 @@ async function reportFailure(err, { store, at, mail }) {
   }
   try {
     await mail({
-      subject: '[oxfordra.net] Lease application spam check is not running',
+      subject: '[oxfordra.net] Lease application spam check needs attention',
       html:
-        `<p>The check for lease applications held as spam failed: ${err instanceof CheckError ? err.message : 'Netlify could not be reached.'}</p>` +
-        `<p>Until it works, look at the <a href="https://app.netlify.com/projects/${SITE_NAME}/forms">lease form's spam list</a> by hand. ` +
+        `<p>The check for lease applications held as spam has a problem: ${describe(err)}</p>` +
+        `<p>Until it is fixed, look at the <a href="https://app.netlify.com/projects/${SITE_NAME}/forms">lease form's spam list</a> by hand. ` +
         'If the token is the problem, create a new one in Netlify (User settings, Applications, Personal access tokens), ' +
         'save it as FORMS_SPAM_READ_TOKEN in the site\'s environment variables and redeploy. Anything held in the last 14 days is then sent to you.</p>' +
         '<p>This notice is sent at most once a day.</p>',
@@ -106,27 +140,36 @@ async function reportFailure(err, { store, at, mail }) {
     });
   } catch (mailErr) {
     console.error('[spam-application-alert] failure notice not sent', String(mailErr));
-    await store.delete(key).catch(() => {}); // try again next run
+    // Release the day so the next run tries again.
+    await store.delete(key).catch((delErr) => console.error('[spam-application-alert] no retry until tomorrow', String(delErr)));
   }
 }
 
-export async function runSpamAlert({ fetchImpl = fetch, storeFactory = getStore, sendMailImpl = sendMail, now = Date.now } = {}) {
+export async function runSpamAlert({ fetchImpl = fetch, storeFactory = getStore, sendMailImpl = sendMail, now = Date.now, storeTimeoutMs = STORE_TIMEOUT_MS } = {}) {
   const at = now();
-  const store = storeFactory(STORE);
-  const mail = (message) => sendMailImpl(message, { fetchImpl, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const store = boundedStore(storeFactory, storeTimeoutMs);
+  const mail = (message) => sendMailImpl(message, { fetchImpl, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) });
 
-  let formId;
-  let spam;
+  let found;
   try {
-    ({ formId, spam } = await readSpam({ fetchImpl }));
+    found = await readSpam({ fetchImpl, at });
   } catch (err) {
-    console.error('[spam-application-alert] check failed', String(err));
+    console.error('[spam-application-alert] check failed:', describe(err));
     await reportFailure(err, { store, at, mail });
     return { ok: false, error: 'check_failed' };
   }
-  await remember(store, 'last-ok', at);
+  // Doubles as the test of whether this run can remember what it mails.
+  const canRemember = await remember(store, 'last-ok', at);
+  const result = await mailNew(found, { store, at, mail, canRemember });
+  // Last, so a slow notice can never cost an applicant's alert.
+  if (found.truncated) {
+    await reportFailure(new CheckError(`More than ${PAGE_SIZE * MAX_PAGES} are held, which is more than it reads. Delete the junk ones so real applications are seen.`, { permanent: true }), { store, at, mail });
+  }
+  return result;
+}
 
-  const batch = (await pickNew(spam, { store, at })).slice(0, MAX_PER_MAIL);
+async function mailNew({ formId, spam }, { store, at, mail, canRemember }) {
+  const batch = (await pickNew(spam, { store, at, canRemember })).slice(0, MAX_PER_MAIL);
   if (batch.length === 0) return { ok: true, alerted: 0 };
 
   const { subject, html } = renderSpamHoldEmail({

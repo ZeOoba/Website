@@ -219,7 +219,11 @@
     return data;
   }
 
+  var sent = false; // a late blur must not save the draft again once the application has gone
+  window.addEventListener('pageshow', function(e){ if(e.persisted) sent = false; });
+
   function saveDraft(silent){
+    if(sent) return;
     try{
       var payload = getDraftPayload();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -274,7 +278,20 @@
   // Submit handler — final validation + capture actual submit time + clear draft
   form.addEventListener('submit', function(e){
     if(!validateStep(TOTAL_STEPS)){ e.preventDefault(); return; }
-    if(e.defaultPrevented) return; // script.js blocked it (reCAPTCHA unsolved): keep the saved draft
+    if(e.defaultPrevented){ // script.js blocked it (reCAPTCHA unsolved): keep the saved draft
+      if(currentStep < TOTAL_STEPS){ // Enter on an early step: its message sits on step 4, out of sight
+        var blocked = document.getElementById('recaptcha-message');
+        if(blocked) blocked.remove();
+        btnNext.click();
+      }
+      return;
+    }
+    // script.js blocks an unsolved reCAPTCHA first, with a fuller message; this covers script.js not loading.
+    if(!(new FormData(form).get('g-recaptcha-response') || '').trim()){
+      e.preventDefault();
+      if(draftStatus) draftStatus.textContent = 'Not sent yet: please tick “I’m not a robot”, then submit again. If you do not see it, email info@oxfordra.net or call 301.512.6125.';
+      return;
+    }
     var sig = document.getElementById('typed-signature');
     var name = document.getElementById('full-legal-name');
     if(sig && name && sig.value.trim() && name.value.trim()){
@@ -287,6 +304,7 @@
     var ts = document.getElementById('submission-timestamp');
     if(ts) ts.value = new Date().toISOString();
     try{ localStorage.removeItem(STORAGE_KEY); } catch(e){}
+    sent = true;
   });
 
   /* ---------- Init ---------- */

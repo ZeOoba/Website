@@ -820,10 +820,16 @@
 (function () {
   var MESSAGE_ID = "recaptcha-message",
     usedToken = "",
+    sentAt = 0, // when a form that leaves the page was last sent
     watcher;
   function tokenOf(form) {
     var field = form.querySelector('textarea[name="g-recaptcha-response"]');
     return field ? field.value.trim() : null; // null: the widget has not loaded
+  }
+  function resetWidget() {
+    if (window.grecaptcha && window.grecaptcha.reset) {
+      window.grecaptcha.reset();
+    }
   }
   function clearMessage() {
     clearInterval(watcher);
@@ -832,7 +838,7 @@
       message.remove();
     }
   }
-  function showMessage(form, text) {
+  function showMessage(form, text, passive) {
     clearMessage();
     var widget = form.querySelector(".g-recaptcha, div[data-netlify-recaptcha]"),
       message = document.createElement("p");
@@ -847,6 +853,9 @@
       widget.parentNode.insertBefore(message, widget);
     } else {
       form.appendChild(message);
+    }
+    if (passive) {
+      return;
     }
     message.focus({ preventScroll: true });
     message.scrollIntoView({ block: "center" });
@@ -863,19 +872,24 @@
       if (!form.matches || !form.matches('form[data-netlify-recaptcha="true"]')) {
         return;
       }
+      if (form.hasAttribute("action") && Date.now() - sentAt < 60000) {
+        event.preventDefault();
+        showMessage(form, "Still sending. Please wait for the confirmation page.", true);
+        return;
+      }
       var token = tokenOf(form);
       if (token && token !== usedToken) {
         clearMessage();
-        // Forms with an action leave the page. The others stay after a failed send, and Google
-        // accepts a token only once, so a retry needs a fresh one.
+        // Google accepts a token only once, so a retry needs a fresh one. Forms with an action are
+        // recorded below instead, once nothing has cancelled the send.
         if (!form.hasAttribute("action")) {
           usedToken = token;
         }
         return;
       }
       event.preventDefault();
-      if (token && window.grecaptcha && window.grecaptcha.reset) {
-        window.grecaptcha.reset();
+      if (token) {
+        resetWidget();
       }
       showMessage(
         form,
@@ -886,6 +900,22 @@
     },
     true,
   );
+  // Runs after every other submit handler: a native send that nothing cancelled uses up its token.
+  window.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!event.defaultPrevented && form.matches && form.matches('form[data-netlify-recaptcha="true"][action]')) {
+      usedToken = tokenOf(form) || "";
+      sentAt = Date.now();
+    }
+  });
+  // Back button: the browser restores the page with its used check still ticked.
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted && document.querySelector('form[data-netlify-recaptcha="true"]')) {
+      sentAt = 0;
+      clearMessage();
+      resetWidget();
+    }
+  });
 })();
 // Lead source: where this visit started, sent ONLY with a form the visitor submits, so each lead says which
 // channel produced it (a search engine, LoopNet, a mailed owner letter via /owners, ...). It records the first

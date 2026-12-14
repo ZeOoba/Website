@@ -12,12 +12,12 @@ const names = (html) => [
 
 test('preview builds register the owner form under its own name, so they cannot change the live form\'s settings', async () => {
   const { isolatePreviewOwnerForm } = await import('../../scripts/preview-owner-form.mjs');
-  for (const context of ['deploy-preview', 'branch-deploy']) {
+  for (const context of ['deploy-preview', 'branch-deploy', 'staging', 'preview-server']) {
     assert.deepEqual(names(isolatePreviewOwnerForm(PAGE, context)), ['owner-submission-intake-preview', 'owner-submission-intake-preview'], context);
   }
 });
 
-test('production, local and unknown builds keep the live owner form name', async () => {
+test('production and local builds keep the live owner form name', async () => {
   const { isolatePreviewOwnerForm } = await import('../../scripts/preview-owner-form.mjs');
   for (const context of ['production', undefined, '', 'dev']) {
     assert.equal(isolatePreviewOwnerForm(PAGE, context), PAGE, String(context));

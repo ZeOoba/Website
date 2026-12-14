@@ -36,16 +36,19 @@ const asNetlifyServes = (html) => html
   .replace(/(<form\b[^>]*?) data-netlify="true"/g, '$1')
   .replace(PLACEHOLDER, '<div><div class="g-recaptcha"></div></div>');
 
-async function open(pathname, { postStatus = 200 } = {}) {
+async function open(pathname, { postStatus = 200, postDelay = 0, withoutScriptJs = false, draft } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  if (draft) await context.addInitScript((d) => localStorage.setItem('ora_lease_app_draft_v1', d), JSON.stringify(draft));
   const page = await context.newPage();
   page.on('dialog', (d) => d.accept());
   const posts = [];
   await page.route('**/*', async (route) => {
     const req = route.request();
     if (!req.url().startsWith(server.url)) return route.abort();
+    if (withoutScriptJs && new URL(req.url()).pathname === '/script.js') return route.abort();
     if (req.method() === 'POST') {
       posts.push(req.postData() || '');
+      if (postDelay) await new Promise((r) => setTimeout(r, postDelay));
       return route.fulfill({ status: postStatus, contentType: 'text/html', body: '<title>received</title>' });
     }
     if (req.resourceType() !== 'document') return route.continue();
@@ -91,8 +94,8 @@ async function fillLease(page) {
 }
 
 const FORMS = [
-  { name: 'Contact', path: '/contact', submit: '#contactForm [type="submit"]', success: '#contactSuccess', fill: (p) => fill(p, '#contactForm') },
-  { name: 'Sell Your Building', path: '/sell-your-building', submit: '#ownerSubmitBtn', success: '#ownerSuccess', fill: (p) => fill(p, '#ownerForm') },
+  { name: 'Contact', path: '/contact', submit: '#contactForm [type="submit"]', success: '#contactSuccess', error: '#contactError', fill: (p) => fill(p, '#contactForm') },
+  { name: 'Sell Your Building', path: '/sell-your-building', submit: '#ownerSubmitBtn', success: '#ownerSuccess', error: '#ownerError', fill: (p) => fill(p, '#ownerForm') },
   { name: 'lease application', path: '/tenant-application', submit: '#btnSubmit', fill: fillLease },
 ];
 
@@ -175,6 +178,96 @@ test('lease application: a blocked send keeps the saved draft, and the draft nev
     await solve(page, 'token-1');
     await page.click('#btnSaveDraft');
     assert.equal('g-recaptcha-response' in (await draft()), false, 'a restored token would look solved but be expired');
+  } finally {
+    await context.close();
+  }
+});
+
+for (const f of FORMS.filter((x) => x.success)) {
+  test(`${f.name}: still sends nothing unsolved when script.js fails to load`, { timeout: 120_000 }, async () => {
+    const { context, page, posts } = await open(f.path, { withoutScriptJs: true });
+    try {
+      await f.fill(page);
+      await submit(page, f.submit);
+      assert.equal(posts.length, 0, 'sent with no reCAPTCHA token');
+      assert.equal(await page.isVisible(f.success), false, 'a lead that was not sent must not read as sent');
+      assert.match(await page.innerText(f.error), /not a robot/i);
+      assert.equal(await page.isEnabled(f.submit), true);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test('lease application: more clicks while it is sending neither resend the token nor leave a draft behind', { timeout: 120_000 }, async () => {
+  const { context, page, posts } = await open('/tenant-application', { postDelay: 2_000 });
+  try {
+    await fillLease(page);
+    await loadWidget(page);
+    await solve(page, 'token-1');
+    // The page clicks twice itself: Playwright cannot reach a page that is already navigating.
+    await page.evaluate((m) => {
+      const button = document.getElementById('btnSubmit');
+      setTimeout(() => button.click(), 0);
+      setTimeout(() => button.click(), 300);
+      setTimeout(() => { document.getElementById('typed-signature').focus(); document.getElementById('typed-signature').blur(); }, 700);
+      setTimeout(() => { button.click(); sessionStorage.setItem('third-click', document.querySelector(m)?.textContent ?? ''); }, 1_100);
+    }, MSG);
+    await page.waitForURL('**/application-received');
+    assert.match(await page.evaluate(() => sessionStorage.getItem('third-click')), /still sending/i);
+    assert.equal(posts.length, 1);
+    assert.equal(await page.evaluate(() => localStorage.getItem('ora_lease_app_draft_v1')), null, 'a sent application must not stay in the browser as a draft');
+  } finally {
+    await context.close();
+  }
+});
+
+test('lease application: still sends nothing unsolved when script.js fails to load', { timeout: 120_000 }, async () => {
+  const { context, page, posts } = await open('/tenant-application', { withoutScriptJs: true });
+  try {
+    await fillLease(page);
+    await submit(page, '#btnSubmit');
+    assert.equal(posts.length, 0, 'sent with no reCAPTCHA token');
+    assert.match(await page.innerText('#draftStatus'), /not a robot/i);
+    assert.ok(await page.evaluate(() => localStorage.getItem('ora_lease_app_draft_v1')), 'the blocked send wiped the saved draft');
+  } finally {
+    await context.close();
+  }
+});
+
+test('lease application: coming back to the page with the Back button clears the used check', { timeout: 120_000 }, async () => {
+  const { context, page } = await open('/tenant-application');
+  try {
+    await loadWidget(page);
+    await solve(page, 'token-1');
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    assert.equal(await page.inputValue('[name="g-recaptcha-response"]'), '');
+  } finally {
+    await context.close();
+  }
+});
+
+test('lease application: Enter on an early step moves on instead of being blocked with no visible reason', { timeout: 120_000 }, async () => {
+  const { context, page, posts } = await open('/tenant-application');
+  try {
+    await fill(page, '#applicationForm');
+    await page.press('#monthly-rent', 'Enter');
+    assert.equal(posts.length, 0);
+    assert.match(await page.innerText('#stepLabel'), /step 2 of 4/i);
+    assert.equal(await page.locator(MSG).count(), 0, 'no stale message waiting on step 4');
+  } finally {
+    await context.close();
+  }
+});
+
+test('lease application: a token in a draft saved before this change is not restored', { timeout: 120_000 }, async () => {
+  const { context, page } = await open('/tenant-application', { draft: { 'monthly-rent': '5000', 'g-recaptcha-response': 'old-token', __step: 1, __savedAt: new Date().toISOString() } });
+  try {
+    assert.equal(await page.inputValue('#monthly-rent'), '5000', 'precondition: the draft was restored');
+    // The widget may exist before the draft is restored, so restore again with it in place.
+    await loadWidget(page);
+    await page.addScriptTag({ url: '/application-script.js?again' });
+    assert.equal(await page.inputValue('[name="g-recaptcha-response"]'), '');
   } finally {
     await context.close();
   }

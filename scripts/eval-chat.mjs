@@ -10,7 +10,7 @@
  *   node scripts/eval-chat.mjs --concurrency=4              # default 3
  *   node scripts/eval-chat.mjs --category="^Refusal"        # only categories matching the regex
  *
- * /api/chat allows CHAT_RATE_LIMIT_PER_10MIN requests per client (default 30), fewer than the 44 fixtures, so a
+ * /api/chat allows CHAT_RATE_LIMIT_PER_10MIN requests per client (default 30), fewer than the 45 fixtures, so a
  * full run from one machine records the tail as 429 failures. Run it in two --category batches at least 10
  * minutes apart, e.g. "^(On-site|Off-site|Refusal)" then "^(Lead|Prompt|Off-topic|Link)".
  */

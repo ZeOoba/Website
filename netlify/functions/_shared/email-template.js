@@ -108,4 +108,25 @@ function renderScoreFollowupEmail({ fields, score, submissionId }) {
   };
 }
 
-module.exports = { renderTenantEmail, renderBrokerEmail, renderScoreFollowupEmail };
+const SPAM_HOLD_FIELDS = ['business-name', 'applicant-email', 'cell-phone', 'building-unit', 'building-unit-other', 'required-sf', 'intended-use'];
+
+// applications: [{ receivedAt, fields }]. Only what is needed to spot a real applicant and call them back; the
+// full application and its documents follow in the normal email once it is released.
+function renderSpamHoldEmail({ applications, reviewUrl }) {
+  const nameOf = ({ fields }) => fields['full-legal-name'] || fields['applicant-email'] || 'Unknown applicant';
+  const cell = 'padding:6px 12px;font-family:Arial,sans-serif;font-size:13px;color:#2D2D2D;';
+  const intro = `<tr><td colspan="2" style="${cell}">Netlify's spam filter held ${applications.length === 1 ? 'this application' : 'these applications'}, so the normal email and document filing did not run. The applicant was not told.<br><br>If it is real, <a href="${escapeHtml(reviewUrl)}">open the spam list</a>, tick the application and choose <b>Mark as verified</b>. The normal email with the documents follows within a minute or so.</td></tr>`;
+  const rows = applications.map((a) => {
+    const shown = { Received: a.receivedAt };
+    for (const k of SPAM_HOLD_FIELDS) shown[k] = a.fields[k];
+    return `<tr><td colspan="2" style="${cell}padding-top:20px;font-size:15px;font-weight:bold;">${escapeHtml(nameOf(a))}</td></tr>${renderRows(shown)}`;
+  }).join('');
+  return {
+    subject: applications.length === 1
+      ? `Lease application held as spam — ${nameOf(applications[0])} · ${applications[0].fields['building-unit'] || 'Unspecified Property'}`
+      : `${applications.length} lease applications held as spam`,
+    html: renderShell({ heading: 'Lease application held as spam', rows: intro + rows, links: '' }),
+  };
+}
+
+module.exports = { renderTenantEmail, renderBrokerEmail, renderScoreFollowupEmail, renderSpamHoldEmail };

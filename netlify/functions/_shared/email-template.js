@@ -129,4 +129,32 @@ function renderSpamHoldEmail({ applications, reviewUrl }) {
   };
 }
 
-module.exports = { renderTenantEmail, renderBrokerEmail, renderScoreFollowupEmail, renderSpamHoldEmail };
+// Most of this is junk, and mail clients turn even a bare domain into a link. Full links are taken out; a dot before
+// letters is defanged ("example[.]com"), which leaves figures like $8.50/SF alone.
+const disarm = (text) => String(text || '')
+  .replace(/(?:[a-z][a-z0-9+.-]*:\/\/|www\.|mailto:)\S+/gi, '[link removed]')
+  .replace(/(?<=\w)\.(?=[a-z]{2,})/gi, '[.]');
+const disarmEmail = (email) => (/^[\w.+-]+@[\w.-]+$/.test(email || '') ? email : disarm(email));
+
+// groups: [{ label, reviewUrl, total, truncated, leads: [{ receivedAt, name, email, phone, note }] }], missing: form names.
+function renderSpamDigestEmail({ groups, missing }) {
+  const cell = 'padding:6px 12px;font-family:Arial,sans-serif;font-size:13px;color:#2D2D2D;';
+  const row = (html, extra = '') => `<tr><td style="${cell}${extra}">${html}</td></tr>`;
+  const total = groups.reduce((n, g) => n + g.total, 0);
+  const rows = [
+    row("Netlify's spam filter held these, so no normal email went out and the sender was not told. Most are likely junk. If one is real, open that form's spam list, tick it and choose <b>Mark as verified</b>."),
+    ...groups.flatMap((g) => [
+      row(`<b>${escapeHtml(g.label)}</b> (${g.total}) · <a href="${escapeHtml(g.reviewUrl)}">open the spam list</a>`, 'padding-top:20px;font-size:15px;'),
+      ...g.leads.map((l) => row(`<b>${escapeHtml(disarm(l.name) || 'No name')}</b> · ${[disarmEmail(l.email), disarm(l.phone), l.receivedAt].filter(Boolean).map(escapeHtml).join(' · ')}${l.note ? `<br><span style="color:#596B7D;">${escapeHtml(disarm(l.note))}</span>` : ''}`, 'border-bottom:1px solid #E8E4DE;')),
+      ...(g.total > g.leads.length ? [row(`${g.total - g.leads.length} more in the spam list. They will not be listed again, so look through it by hand.`)] : []),
+      ...(g.truncated ? [row('This form holds too many to read them all. Look through its spam list by hand: the rest will not be listed again.')] : []),
+    ]),
+    ...(missing.length ? [row(`<b>Not checked:</b> Netlify no longer lists ${escapeHtml(missing.join(', '))}.`, 'padding-top:20px;')] : []),
+  ].join('');
+  return {
+    subject: total ? `${total} website lead${total === 1 ? '' : 's'} held as spam` : 'Website leads held as spam: needs attention',
+    html: renderShell({ heading: 'Website leads held as spam', rows, links: '' }),
+  };
+}
+
+module.exports = { renderTenantEmail, renderBrokerEmail, renderScoreFollowupEmail, renderSpamHoldEmail, renderSpamDigestEmail };

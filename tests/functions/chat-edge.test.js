@@ -275,6 +275,8 @@ test('system prompt keeps its safety rails: no outside capital, decline legal/ta
   assert.match(sys, /Never claim to be human/);
   assert.match(sys, /ORA's internal underwriting thresholds/);
   assert.match(sys, /do not derive, average, or total a portfolio-wide cap rate/);
+  assert.match(sys, /Whether ORA, or any property, has a lender, a mortgage, or debt/);
+  assert.match(sys, /never say or imply that ORA has no debt or does not use lenders/);
 });
 
 test('the injected knowledge base is non-empty, well-formed and free of internal-threshold wording', async () => {

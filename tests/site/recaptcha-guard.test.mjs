@@ -309,3 +309,60 @@ for (const f of FORMS.filter((x) => x.success)) {
     }
   });
 }
+
+test('lease application: Enter on an earlier step never sends, even with the reCAPTCHA already solved', { timeout: 120_000 }, async () => {
+  const { context, page, posts } = await open('/tenant-application');
+  try {
+    await fillLease(page);
+    await loadWidget(page);
+    await solve(page, 'token-1');
+    for (let i = 0; i < 3; i++) await page.click('#btnBack');
+
+    await page.fill('#applicant-email', '');
+    await page.press('#monthly-rent', 'Enter');
+    await page.waitForTimeout(300);
+    assert.equal(posts.length, 0, 'sent an application with no email address');
+    assert.match(await page.innerText('#stepLabel'), /step 1 of 4/i);
+    assert.match(await page.getAttribute('#applicant-email', 'class') ?? '', /invalid/, 'the visitor must see which answer is missing');
+
+    await page.fill('#applicant-email', 'qa@example.com');
+    await page.press('#monthly-rent', 'Enter');
+    await page.waitForTimeout(300);
+    assert.equal(posts.length, 0, 'Enter on step 1 sent the application');
+    assert.match(await page.innerText('#stepLabel'), /step 2 of 4/i);
+
+    for (let i = 0; i < 2; i++) await page.click('#btnNext');
+    await page.click('#btnSubmit');
+    await page.waitForURL('**/application-received');
+    assert.equal(posts.length, 1, 'the finished application still sends, with the check solved earlier');
+    assert.match(posts[0], /token-1/);
+  } finally {
+    await context.close();
+  }
+});
+
+for (const width of [320, 352, 375, 390, 440]) {
+  test(`lease application: no step scrolls sideways at ${width}px, and the reCAPTCHA stays inside the form column`, { timeout: 120_000 }, async () => {
+    const { context, page } = await open('/tenant-application');
+    try {
+      await page.setViewportSize({ width, height: 800 });
+      await fill(page, '#applicationForm');
+      // The page repeats the chosen file's name, and a long one has nowhere to break.
+      await page.setInputFiles('#upload-articles', pdf('Articles_of_Organization_Smith_Family_Holdings_Management_LLC_signed_final_copy.pdf'));
+      await page.evaluate(() => { document.querySelector('.g-recaptcha').innerHTML = '<div style="width:304px;height:78px"></div>'; }); // the size Google draws
+      for (let step = 1; step <= 4; step++) {
+        if (step > 1) await page.click('#btnNext');
+        assert.match(await page.innerText('#stepLabel'), new RegExp(`step ${step} of 4`, 'i'));
+        const scrolls = await page.evaluate(() => document.documentElement.scrollWidth);
+        assert.ok(scrolls <= width, `step ${step} is ${scrolls}px wide`);
+      }
+      const { widget, column } = await page.evaluate(() => {
+        const el = document.querySelector('.g-recaptcha');
+        return { widget: el.firstChild.getBoundingClientRect().right, column: el.closest('.app-captcha').getBoundingClientRect().right };
+      });
+      assert.ok(widget <= column + 0.5, `the widget ends at ${widget}px, past the form column (${column}px)`);
+    } finally {
+      await context.close();
+    }
+  });
+}

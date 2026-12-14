@@ -277,15 +277,17 @@
 
   // Submit handler — final validation + capture actual submit time + clear draft
   form.addEventListener('submit', function(e){
-    if(!validateStep(TOTAL_STEPS)){ e.preventDefault(); return; }
-    if(e.defaultPrevented){ // script.js blocked it (reCAPTCHA unsolved): keep the saved draft
-      if(currentStep < TOTAL_STEPS){ // Enter on an early step: its message sits on step 4, out of sight
-        var blocked = document.getElementById('recaptcha-message');
-        if(blocked) blocked.remove();
-        btnNext.click();
-      }
+    // Enter on an earlier step means Continue. Only step 4 sends: validateStep skips hidden fields, so
+    // from here it would pass whatever is missing.
+    if(currentStep < TOTAL_STEPS){
+      e.preventDefault();
+      var blocked = document.getElementById('recaptcha-message'); // sits on step 4, out of sight
+      if(blocked) blocked.remove();
+      btnNext.click();
       return;
     }
+    if(!validateStep(TOTAL_STEPS)){ e.preventDefault(); return; }
+    if(e.defaultPrevented) return; // script.js blocked it (reCAPTCHA unsolved): keep the saved draft
     // script.js blocks an unsolved reCAPTCHA first, with a fuller message; this covers script.js not loading.
     if(!(new FormData(form).get('g-recaptcha-response') || '').trim()){
       e.preventDefault();

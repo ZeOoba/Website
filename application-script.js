@@ -60,7 +60,8 @@
     return d.toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});
   }
   var sigDate = document.getElementById('signature-date');
-  if(sigDate) sigDate.value = todayPretty();
+  function stampSignatureDate(){ if(sigDate) sigDate.value = todayPretty(); }
+  stampSignatureDate();
   var sigIp = document.getElementById('signature-ip');
   if(sigIp) sigIp.value = 'Timestamp: ' + new Date().toISOString();
   // submission-timestamp is set in the submit handler (see below) so it captures actual submit time
@@ -340,6 +341,7 @@
           if(el.selectedIndex === -1) el.selectedIndex = 0; // that choice has left the list: show the placeholder
         }
       });
+      stampSignatureDate(); // the draft holds the day it was saved
       // Re-trigger conditional fields
       if(buildingSel) buildingSel.dispatchEvent(new Event('change'));
       var brokerChecked = form.querySelector('input[name="working-with-broker"]:checked');
@@ -400,6 +402,7 @@
     // Capture actual submit time (not page-load time)
     var ts = document.getElementById('submission-timestamp');
     if(ts) ts.value = new Date().toISOString();
+    stampSignatureDate(); // the page may have been open since yesterday
     try{ localStorage.removeItem(STORAGE_KEY); } catch(e){}
     sent = true;
   });

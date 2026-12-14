@@ -18,6 +18,29 @@ const quiet = async (fn) => {
   try { return await fn(); } finally { console.warn = w; }
 };
 
+// How many times more the guard costs than simply reading the same body, decoding it and searching it once.
+// A millisecond limit measures the machine (a 150 ms one failed on a busy laptop); this ratio does not, because
+// both sides run on the same machine at the same moment. The minimum of interleaved samples drops warm-up and
+// preemption. A linear scan stays in single digits; one that goes back over earlier bytes lands far above.
+const MAX_COST = 12;
+async function costVersusPlainRead(makeRequest) {
+  const { guard } = await load();
+  const work = {
+    scan: async (req) => assert.equal(await guard(req, { secret: SECRET }), null),
+    read: async (req) => assert.equal(new TextDecoder('latin1').decode(await req.arrayBuffer()).toLowerCase().includes('pipeline-failures'), false),
+  };
+  const best = { scan: Infinity, read: Infinity };
+  for (let i = 0; i < 7; i++) {
+    for (const k of Object.keys(work)) {
+      const req = makeRequest();
+      const t = performance.now();
+      await work[k](req);
+      best[k] = Math.min(best[k], performance.now() - t);
+    }
+  }
+  return best.scan / best.read;
+}
+
 test('edge signature matches the one the functions send', async () => {
   const { signature } = await load();
   assert.equal(await signature(SECRET), internalFormSignature(SECRET));
@@ -135,11 +158,10 @@ test('large multipart: a name straddling exactly 1 MiB, an encoded late part, a 
   assert.equal((await guard(chunked(lateEnc, 65536), { secret: SECRET })).status, 415);
   const noBoundary = { path: '/application-received', headers: { 'content-type': 'multipart/form-data' } };
   assert.equal((await guard(chunked(`x=${'a'.repeat(MIB + 5)}`, 65536, noBoundary), { secret: SECRET })).status, 413);
-  // Worst-case CPU for the 1 MiB prefix scan stays far below the edge budget.
+  // The worst case for the 1 MiB prefix scan (every character percent-encoded) stays one cheap pass.
   const worst = `x=${'%41'.repeat(349000)}`;
-  const t = performance.now();
-  await guard(post(worst), { secret: SECRET });
-  assert.ok(performance.now() - t < 40, `prefix scan took ${performance.now() - t} ms`);
+  const cost = await costVersusPlainRead(() => post(worst));
+  assert.ok(cost < MAX_COST, `the prefix scan costs ${cost.toFixed(1)}x a plain read (limit ${MAX_COST}x)`);
 }));
 
 test('the transfer-encoding header is refused however it is spaced, and a 7 MiB scan stays cheap', () => quiet(async () => {
@@ -154,10 +176,17 @@ test('the transfer-encoding header is refused however it is spaced, and a 7 MiB 
   // The 1 MiB mark falls inside the whitespace gap of a late header.
   const lead = `${head}${'a'.repeat(MIB - head.length - 30)}\r\n--b\r\nContent-Transfer-Encoding:${gap}quoted-printable\r\n\r\nx\r\n--b--`;
   assert.equal((await guard(mk(lead), { secret: SECRET })).status, 415);
-  const big = `${head}${'a'.repeat(7 * MIB)}\r\n--b--`;
-  const t = performance.now();
-  assert.equal(await guard(mk(big), { secret: SECRET }), null);
-  assert.ok(performance.now() - t < 150, `7 MiB scan took ${performance.now() - t} ms`);
+  // In one piece, and in the 64 KiB chunks a real upload arrives in: only the second exposes a scan that
+  // re-reads everything received so far on each chunk.
+  const big = new TextEncoder().encode(`${head}${'a'.repeat(7 * MIB)}\r\n--b--`);
+  const inChunks = () => {
+    let at = 0;
+    return new ReadableStream({ pull(c) { if (at >= big.length) return c.close(); c.enqueue(big.subarray(at, at + 65536)); at += 65536; } });
+  };
+  for (const [shape, body] of [['whole', () => big], ['chunked', inChunks]]) {
+    const cost = await costVersusPlainRead(() => new Request('https://oxfordra.net/application-received', { method: 'POST', body: body(), duplex: 'half', headers: opts.headers }));
+    assert.ok(cost < MAX_COST, `a ${shape} 7 MiB scan costs ${cost.toFixed(1)}x a plain read (limit ${MAX_COST}x)`);
+  }
 }));
 
 test('refuses encodings the platform parser might undo', () => quiet(async () => {

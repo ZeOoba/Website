@@ -129,8 +129,12 @@ function renderSpamHoldEmail({ applications, reviewUrl }) {
   };
 }
 
-// Most of this is junk, and mail clients turn a bare address into a link, so links are taken out rather than escaped.
-const withoutLinks = (text) => String(text || '').replace(/(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)+\/\S*/gi, '[link removed]');
+// Most of this is junk, and mail clients turn even a bare domain into a link. Full links are taken out; a dot before
+// letters is defanged ("example[.]com"), which leaves figures like $8.50/SF alone.
+const disarm = (text) => String(text || '')
+  .replace(/(?:[a-z][a-z0-9+.-]*:\/\/|www\.|mailto:)\S+/gi, '[link removed]')
+  .replace(/(?<=\w)\.(?=[a-z]{2,})/gi, '[.]');
+const disarmEmail = (email) => (/^[\w.+-]+@[\w.-]+$/.test(email || '') ? email : disarm(email));
 
 // groups: [{ label, reviewUrl, total, truncated, leads: [{ receivedAt, name, email, phone, note }] }], missing: form names.
 function renderSpamDigestEmail({ groups, missing }) {
@@ -141,9 +145,9 @@ function renderSpamDigestEmail({ groups, missing }) {
     row("Netlify's spam filter held these, so no normal email went out and the sender was not told. Most are likely junk. If one is real, open that form's spam list, tick it and choose <b>Mark as verified</b>."),
     ...groups.flatMap((g) => [
       row(`<b>${escapeHtml(g.label)}</b> (${g.total}) · <a href="${escapeHtml(g.reviewUrl)}">open the spam list</a>`, 'padding-top:20px;font-size:15px;'),
-      ...g.leads.map((l) => row(`<b>${escapeHtml(withoutLinks(l.name) || 'No name')}</b> · ${[l.email, l.phone, l.receivedAt].filter(Boolean).map((v) => escapeHtml(withoutLinks(v))).join(' · ')}${l.note ? `<br><span style="color:#596B7D;">${escapeHtml(withoutLinks(l.note))}</span>` : ''}`, 'border-bottom:1px solid #E8E4DE;')),
-      ...(g.total > g.leads.length ? [row(`${g.total - g.leads.length} more in the spam list.`)] : []),
-      ...(g.truncated ? [row('This form holds too many to read them all. Delete the junk ones so real leads are seen.')] : []),
+      ...g.leads.map((l) => row(`<b>${escapeHtml(disarm(l.name) || 'No name')}</b> · ${[disarmEmail(l.email), disarm(l.phone), l.receivedAt].filter(Boolean).map(escapeHtml).join(' · ')}${l.note ? `<br><span style="color:#596B7D;">${escapeHtml(disarm(l.note))}</span>` : ''}`, 'border-bottom:1px solid #E8E4DE;')),
+      ...(g.total > g.leads.length ? [row(`${g.total - g.leads.length} more in the spam list. They will not be listed again, so look through it by hand.`)] : []),
+      ...(g.truncated ? [row('This form holds too many to read them all. Look through its spam list by hand: the rest will not be listed again.')] : []),
     ]),
     ...(missing.length ? [row(`<b>Not checked:</b> Netlify no longer lists ${escapeHtml(missing.join(', '))}.`, 'padding-top:20px;')] : []),
   ].join('');

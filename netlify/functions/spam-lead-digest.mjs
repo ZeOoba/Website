@@ -5,19 +5,20 @@
 // the lease application within minutes). Most of what is held here is junk, hence one list a day, and none on a day
 // with nothing held.
 //
-// `sent-through` in Blobs is the time up to which leads have been listed. It moves only after a mail went out or there
-// was nothing to send, so a failed run loses nothing: the later runs that morning retry, then the next day catches up.
-// The mail has contact details in it; Blobs has only that time.
+// `through-<form>` in Blobs is the time up to which that form's leads have been listed. It moves only after a mail went
+// out or there was nothing to send, so a failure loses nothing: the later runs that morning retry that form, then the
+// next day catches up. Blobs holds only times and failure messages, never anything from a lead.
 import { getStore } from '@netlify/blobs';
 import { sanitizeField } from './_shared/validate.js';
 import { sendMail } from './_shared/graph-mail.js';
 import { renderSpamDigestEmail } from './_shared/email-template.js';
-import { boundedStore, describe, listForms, readHeld, receivedAt, spamListUrl } from './_shared/spam-watch.mjs';
+import { SITE_NAME, boundedStore, describe, listForms, readHeld, receivedAt, spamListUrl } from './_shared/spam-watch.mjs';
 
 const STORE = 'spam-lead-digest';
 const TO = ['ggoldberg@oxfordra.net'];
-// Forms a visitor's submission reaches the team through only if it is not held. Broker submissions are mailed by
-// broker-finalize.mjs whatever the filter says. `note` is the field worth a glance.
+// Forms whose leads reach the team only through a Netlify notification, which a held one never triggers. `note` is the
+// field worth a glance. broker-finalize.mjs mails a completed broker submission itself, but when the upload fails the
+// intake row is the only record of who it was.
 const LEAD_FORMS = [
   { name: 'contact', label: 'Contact', note: 'message' },
   { name: 'leasing-inquiry', label: 'Leasing inquiry', note: 'details' },
@@ -25,6 +26,7 @@ const LEAD_FORMS = [
   { name: 'owner-submission-intake', label: 'Sell Your Building', note: 'property-address' },
   { name: 'chat-lead', label: 'Website chat', note: 'message' },
   { name: 'checklist-download', label: 'Checklist download' },
+  { name: 'broker-submission-intake', label: 'Broker submission started', note: 'message' },
 ];
 
 const MINUTE = 60_000;
@@ -34,10 +36,12 @@ const SETTLE_MS = 5 * MINUTE; // leave the newest for next time, in case the API
 const DONE_FOR_TODAY_MS = 20 * HOUR;
 const OVERDUE_MS = 48 * HOUR;
 const MAX_PER_FORM = 50;
-// Worst case, under the platform's 30 s: 1.5 (read) + 1.5 (write test) + 12 (API) + 8 (mail) + 1.5 (write) = 24.5;
-// a failure notice instead: 1.5 + 1.5 + 12 + 6 (claim) + 8 = 29.
+// Worst case, under the platform's 30 s: 1.5 (reads) + 1.5 (write test) + 12 (API) + 8 (mail) + 1.5 (writes) = 24.5.
+// When no form could be read, a failure notice: 1.5 + 1.5 + 12 + 6 (claim) + 8 = 29. When some could, it starts only
+// before NOTICE_START_LIMIT_MS: 13 + 6 + 8 + 1.5 = 28.5. That still leaves room for a form that uses up the 12 s.
 const MAIL_TIMEOUT_MS = 8000;
 const STORE_TIMEOUT_MS = 1500;
+const NOTICE_START_LIMIT_MS = 13_000;
 const CLAIM_TIMEOUT_MS = 6000; // above the Blobs client's 5 s first retry, as in spam-application-alert.mjs
 
 const log = (...args) => console.error('[spam-lead-digest]', ...args);
@@ -52,39 +56,57 @@ const toLead = (s, noteField) => {
   return { receivedAt: receivedAt(s), name: field('name', 100), email: field('email', 150), phone: field('phone', 40), note: noteField ? field(noteField, 200) : '' };
 };
 
-async function collect({ fetchImpl, since, until }) {
+// Each form stands alone: one that cannot be read is in `failed` and does not hold back the others.
+async function collect(due, { fetchImpl, at, until }) {
   const { forms, api } = await listForms({ fetchImpl });
-  const wanted = LEAD_FORMS.map((f) => ({ ...f, id: forms.find((x) => x.name === f.name)?.id }));
-  const groups = await Promise.all(wanted.filter((f) => f.id).map(async (f) => {
-    const { spam, truncated } = await readHeld(f.id, { api, since });
-    const held = spam.filter((s) => Date.parse(s.created_at) < until);
-    return { label: f.label, reviewUrl: spamListUrl(f.id), total: held.length, truncated, leads: held.slice(0, MAX_PER_FORM).map((s) => toLead(s, f.note)) };
+  const found = { groups: [], missing: [], done: [], failed: [] };
+  await Promise.all(due.map(async (f) => {
+    const id = forms.find((x) => x.name === f.name)?.id;
+    if (!id) { found.missing.push(f.name); found.done.push(f); return; }
+    try {
+      const { spam, truncated } = await readHeld(id, { api, since: Math.max(f.through || 0, at - LOOKBACK_MS) });
+      const held = spam.filter((s) => Date.parse(s.created_at) < until);
+      if (held.length || truncated) found.groups.push({ label: f.label, reviewUrl: spamListUrl(id), total: held.length, truncated, leads: held.slice(0, MAX_PER_FORM).map((s) => toLead(s, f.note)) });
+      found.done.push(f);
+    } catch (err) { found.failed.push({ ...f, err }); }
   }));
-  return { groups: groups.filter((g) => g.total || g.truncated), missing: wanted.filter((f) => !f.id).map((f) => f.name) };
+  return found;
 }
 
-async function reportOverdue(err, { store, at, mail }) {
+// For forms not read for OVERDUE_MS (or ever). Once a day; a dead token is left to spam-application-alert.mjs, which
+// reports it the same day.
+async function reportOverdue(failed, { store, at, mail }) {
+  const overdue = failed.filter((f) => !f.err.permanent && !(at - f.through < OVERDUE_MS));
+  if (!overdue.length) return;
   const key = `failure-${new Date(at).toISOString().slice(0, 10)}`;
+  const reason = describe(overdue[0].err);
   try {
-    const claim = await store.claim(key, describe(err));
+    const claim = await store.claim(key, reason);
     if (!claim || !claim.modified || !claim.etag) return;
+  } catch (err) { log('store unavailable; failure not mailed', String(err)); return; }
+  try {
     await mail({
       subject: '[oxfordra.net] Daily list of leads held as spam needs attention',
-      html: `<p>No list could be made for two days or more: ${describe(err)}</p><p>Until it works, look through the spam lists in Netlify by hand. The next list that works covers up to 14 days back.</p>`,
+      html: `<p>The spam list could not be read for: ${overdue.map((f) => f.label).join(', ')}. ${reason}</p><p>Until it works, look through those lists in <a href="https://app.netlify.com/projects/${SITE_NAME}/forms">Netlify</a> by hand. The next one that works covers up to 14 days back.</p>`,
       to: TO,
     });
-  } catch (e) { log('failure notice not sent', String(e)); }
+  } catch (err) {
+    log('failure notice not sent', String(err));
+    await store.delete(key).catch((e) => log('no retry until tomorrow', String(e)));
+  }
 }
 
 export async function runSpamDigest({ fetchImpl = fetch, storeFactory = getStore, sendMailImpl = sendMail, now = Date.now, storeTimeoutMs = STORE_TIMEOUT_MS, claimTimeoutMs = CLAIM_TIMEOUT_MS } = {}) {
   const at = now();
+  const until = at - SETTLE_MS;
   const store = boundedStore(storeFactory, STORE, storeTimeoutMs, claimTimeoutMs);
   const mail = (message) => sendMailImpl(message, { fetchImpl, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) });
 
-  let sentThrough;
+  let due;
   try {
-    sentThrough = Date.parse(await store.get('sent-through')); // NaN before the first one
-    if (at - sentThrough < DONE_FOR_TODAY_MS) return { ok: true, skipped: true };
+    const forms = await Promise.all(LEAD_FORMS.map(async (f) => ({ ...f, through: Date.parse(await store.get(`through-${f.name}`)) }))); // NaN before the first
+    due = forms.filter((f) => !(at - f.through < DONE_FOR_TODAY_MS));
+    if (!due.length) return { ok: true, skipped: true };
     // Prove the store can remember before mailing: otherwise every run would mail the same list.
     await setProven(store, 'write-test', new Date(at).toISOString());
   } catch (err) {
@@ -92,17 +114,15 @@ export async function runSpamDigest({ fetchImpl = fetch, storeFactory = getStore
     return { ok: false, error: 'store_unavailable' };
   }
 
-  const until = at - SETTLE_MS;
-  const since = Math.max(sentThrough || 0, at - LOOKBACK_MS);
   let found;
   try {
-    found = await collect({ fetchImpl, since, until });
+    found = await collect(due, { fetchImpl, at, until });
   } catch (err) {
     log('check failed:', describe(err));
-    // A dead token is reported by spam-application-alert.mjs the same day.
-    if (!err.permanent && !(at - sentThrough < OVERDUE_MS)) await reportOverdue(err, { store, at, mail });
+    await reportOverdue(due.map((f) => ({ ...f, err })), { store, at, mail });
     return { ok: false, error: 'check_failed' };
   }
+  for (const f of found.failed) log(`${f.name} not read:`, describe(f.err));
 
   if (found.groups.length || found.missing.length) {
     try {
@@ -112,10 +132,14 @@ export async function runSpamDigest({ fetchImpl = fetch, storeFactory = getStore
       return { ok: false, error: 'mail_failed' };
     }
   }
-  try {
-    await setProven(store, 'sent-through', new Date(until).toISOString());
-  } catch (err) { log('could not record the list as sent; it may be sent again', String(err)); }
-  return { ok: true, listed: found.groups.reduce((n, g) => n + g.total, 0) };
+  await Promise.all(found.done.map((f) => setProven(store, `through-${f.name}`, new Date(until).toISOString())
+    .catch((err) => log(`could not record ${f.name} as listed; it may be listed again`, String(err)))));
+
+  if (found.failed.length) {
+    if (now() - at < NOTICE_START_LIMIT_MS) await reportOverdue(found.failed, { store, at, mail });
+    else log('no time left for a failure notice; leaving it to the next run');
+  }
+  return { ok: found.failed.length === 0, listed: found.groups.reduce((n, g) => n + g.total, 0) };
 }
 
 export default async () => {

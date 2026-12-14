@@ -332,7 +332,7 @@ Both generators run with `--check` inside `npm run build`, so hand edits or forg
 | `functions/contact-notify.js`, `checklist-notify.js`, `owner-lead-notify.js`, `tenant-application-processor.js` | `submission_created` URL hooks set in the Netlify UI | Verify the webhook signature, gate on `form_name`, notify via Graph |
 | `functions/signature-alert.mjs` | Called by the notify functions | Throttled alert (one per UTC hour) when a webhook signature is rejected |
 | `functions/spam-application-alert.mjs` | Scheduled, every 15 minutes (published deploy only) | Emails Gabriel and Eric when Netlify's spam filter holds a lease application, which otherwise triggers no notification |
-| `functions/spam-lead-digest.mjs` | Scheduled, mornings (12:00 UTC, retries at 13:00 and 14:00; published deploy only) | Emails Gabriel one daily list of what the spam filter held on the contact, leasing, listing, seller, chat and checklist forms; sends nothing when nothing is held |
+| `functions/spam-lead-digest.mjs` | Scheduled, mornings (12:00 UTC, retries at 13:00 and 14:00; published deploy only) | Emails Gabriel one daily list of what the spam filter held on the contact, leasing, listing, seller, chat, checklist and broker intake forms; sends nothing when nothing is held |
 
 Functions that use Netlify Blobs are V2 ESM (`.mjs`) and must not export `handler`; `tests/functions/broker-v2-runtime-contract.test.js` and `esm-cjs-bundling-contract.test.js` enforce it. The Anthropic model id lives in one place, `netlify/functions/_shared/models.json`.
 

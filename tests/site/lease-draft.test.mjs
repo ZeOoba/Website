@@ -162,6 +162,31 @@ test('a leftover bad address in a hidden optional field does not hold the draft 
   } finally { await context.close(); }
 });
 
+const pretty = (ms) => new Date(ms).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+const DAY = 24 * 60 * 60 * 1000;
+const sentDate = (post) => post.match(/name="signature-date"\r\n\r\n([^\r]*)/)?.[1];
+
+test('a restored draft is dated the day it is sent, not the day it was saved', T, async () => {
+  const { context, page, posts } = await open(draft({ 'signature-date': pretty(Date.now() - 5 * DAY) }));
+  try {
+    assert.equal(await page.inputValue('#signature-date'), pretty(Date.now()), 'the date on screen');
+    await send(page);
+    assert.equal(posts.length, 1);
+    assert.equal(sentDate(posts[0]), pretty(Date.now()), 'the date sent');
+  } finally { await context.close(); }
+});
+
+test('an application left open overnight is dated the day it is sent', T, async () => {
+  const { context, page, posts } = await open(draft());
+  try {
+    const tomorrow = Date.now() + DAY;
+    await page.clock.setFixedTime(tomorrow);
+    await send(page);
+    assert.equal(posts.length, 1);
+    assert.equal(sentDate(posts[0]), pretty(tomorrow));
+  } finally { await context.close(); }
+});
+
 test('each missing answer is named at the field and in one announced summary', T, async () => {
   const { context, page } = await open();
   try {

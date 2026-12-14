@@ -26,13 +26,14 @@ const lead = (id, ageMs = HOUR, data = {}) => ({
   data: { name: 'Pat Example', email: 'pat@example.com', phone: '(555) 555-0100', message: 'Need 4,000 SF of flex space', ...data },
 });
 
-function fakeStore({ readFails = false, writeFails = false, claimUnproven = false } = {}) {
+function fakeStore({ readFails = false, writeFails = false, claimUnproven = false, badReads = [], badWrites = [] } = {}) {
   const data = new Map();
   return {
     data,
     storeFactory: () => ({
-      async get(key) { if (readFails === 'hangs') return new Promise(() => {}); if (readFails) throw new Error('blobs down'); return data.has(key) ? data.get(key) : null; },
+      async get(key) { if (readFails === 'hangs') return new Promise(() => {}); if (readFails || badReads.includes(key)) throw new Error('blobs down'); return data.has(key) ? data.get(key) : null; },
       async set(key, body, opts = {}) {
+        if (badWrites.includes(key)) throw new Error('blobs down');
         if (writeFails) return { modified: true, etag: '' };
         if (opts.onlyIfNew && data.has(key)) return { modified: false };
         if (opts.onlyIfNew && claimUnproven) return { modified: true, etag: '' };
@@ -45,7 +46,7 @@ function fakeStore({ readFails = false, writeFails = false, claimUnproven = fals
 }
 
 /** `held` maps a form name to its spam list. */
-function harness({ held = {}, forms = ALL, status = 200, failing = [], elapsedMs = 0, store = fakeStore(), mailFails = false, token = 'tok', at = NOW } = {}) {
+function harness({ held = {}, forms = ALL, status = 200, failing = [], rejected = [], elapsedMs = 0, store = fakeStore(), mailFails = false, token = 'tok', at = NOW } = {}) {
   const mails = [];
   const calls = [];
   return {
@@ -65,6 +66,7 @@ function harness({ held = {}, forms = ALL, status = 200, failing = [], elapsedMs
             const { pathname, searchParams } = new URL(u);
             if (/\/sites\/[^/]+\/forms$/.test(pathname)) return new Response(JSON.stringify(forms), { status });
             const name = pathname.match(/\/forms\/id-([^/]+)\/submissions$/)[1];
+            if (rejected.includes(name)) return new Response('{}', { status: 403 });
             if (failing.includes(name)) return new Response('{}', { status: 503 });
             const size = Number(searchParams.get('per_page'));
             const start = (Number(searchParams.get('page')) - 1) * size;
@@ -169,9 +171,89 @@ test('one form failing for days is reported by name once a day, while the rest s
   assert.equal(again.mails.length, 0);
 });
 
+test('a form gone from Netlify for a day loses nothing, and is mentioned once that day', async () => {
+  const store = fakeStore();
+  const held = { contact: [lead('a')] };
+  const gone = { store, held, forms: ALL.filter((f) => f.name !== 'contact') };
+  const first = harness(gone);
+  await first.run();
+  assert.match(first.mails[0].html, /not checked[\s\S]*contact/i);
+  const retry = harness({ ...gone, at: NOW + HOUR });
+  await retry.run();
+  assert.equal(retry.mails.length, 0);
+  const back = harness({ store, held, at: NOW + DAY });
+  assert.equal((await back.run()).listed, 1);
+  const stillGone = harness({ ...gone, held: {}, store: (() => { const s = fakeStore(); s.data.set('missing-noted', '2026-12-14'); return s; })() });
+  await stillGone.run();
+  assert.equal(stillGone.mails.length, 1, 'yesterday\'s mention does not silence today\'s');
+});
+
+test('the token rejected for one form only is reported at once, by name', async () => {
+  const h = harness({ rejected: ['chat-lead'] });
+  await h.run();
+  assert.equal(h.mails.length, 1);
+  assert.match(h.mails[0].subject, /needs attention/);
+  assert.match(h.mails[0].html, /Website chat[\s\S]*403/);
+});
+
+test('only the overdue forms are named in the notice', async () => {
+  const store = fakeStore();
+  await harness({ store }).run();
+  store.data.set('through-contact', new Date(NOW - 3 * DAY).toISOString());
+  const h = harness({ store, failing: ['contact', 'chat-lead'], at: NOW + DAY });
+  await h.run();
+  assert.match(h.mails[0].html, /Contact/);
+  assert.doesNotMatch(h.mails[0].html, /Website chat/);
+});
+
+test('one unreadable progress record holds back only its own form', async () => {
+  const held = { contact: [lead('a')], 'chat-lead': [lead('b', HOUR, { name: 'Sam Chat' })] };
+  const h = harness({ held, store: fakeStore({ badReads: ['through-chat-lead'] }) });
+  await h.run();
+  assert.equal(h.mails.length, 1);
+  assert.match(h.mails[0].html, /Pat Example/);
+  assert.doesNotMatch(h.mails[0].html, /Sam Chat/);
+});
+
+test('one failed progress write does not stop the others', async () => {
+  const h = harness({ held: { contact: [lead('a')] }, store: fakeStore({ badWrites: ['through-contact'] }) });
+  await h.run();
+  assert.ok(h.store.data.has('through-chat-lead'));
+});
+
+for (const [name, opts, label] of [
+  ['storage down', { readFails: true }, /any form/],
+  ['storage that cannot write', { writeFails: true }, /any form/],
+  ['one unreadable record', { badReads: ['through-chat-lead'] }, /Website chat/],
+]) {
+  test(`${name} is mailed by the last run of the morning only`, async () => {
+    const mails = [];
+    for (const h of [0, 1, 2]) { const r = harness({ store: fakeStore(opts), at: NOW + h * HOUR }); await r.run(); mails.push(r.mails.length); }
+    assert.deepEqual(mails, [0, 0, 1]);
+    const last = harness({ store: fakeStore(opts), at: NOW + 2 * HOUR });
+    await last.run();
+    assert.match(last.mails[0].subject, /needs attention/);
+    assert.match(last.mails[0].html, label);
+    assert.deepEqual(last.mails[0].to, ['ggoldberg@oxfordra.net']);
+  });
+}
+
+test('a form that uses up the whole API deadline can still be reported', async () => {
+  const h = harness({ failing: ['chat-lead'], elapsedMs: 14_900 });
+  await h.run();
+  assert.equal(h.mails.length, 1);
+});
+
+test('a run already near the platform limit does not start the storage notice', async () => {
+  const opts = { badReads: ['through-chat-lead'] };
+  const slow = harness({ store: fakeStore(opts), at: NOW + 2 * HOUR, elapsedMs: 23_000 });
+  await slow.run();
+  assert.equal(slow.mails.length, 0);
+});
+
 test('a slow run that mailed the list leaves the failure notice to the next one', async () => {
   const store = fakeStore();
-  const slow = harness({ store, failing: ['chat-lead'], held: { contact: [lead('a')] }, elapsedMs: 15_000 });
+  const slow = harness({ store, failing: ['chat-lead'], held: { contact: [lead('a')] }, elapsedMs: 16_000 });
   await slow.run();
   assert.equal(slow.mails.length, 1);
   const next = harness({ store, failing: ['chat-lead'], at: NOW + HOUR });

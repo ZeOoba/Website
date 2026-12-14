@@ -152,8 +152,69 @@
   if(phone) applyPhoneMask(phone);
   document.querySelectorAll('input[data-mask="phone"]').forEach(applyPhoneMask);
 
+  /* ---------- Naming what is missing ---------- */
+  var stepErrors = document.getElementById('stepErrors'); // role="alert": screen readers read it out
+
+  function fieldLabel(f){
+    if(f.dataset.shortLabel) return f.dataset.shortLabel;
+    var label = form.querySelector('label[for="' + f.id + '"]').cloneNode(true);
+    label.querySelectorAll('.required, .optional').forEach(function(s){ s.remove(); });
+    return label.textContent.replace(/\(.*\)/, '').trim();
+  }
+
+  function errorText(f){
+    var v = f.validity;
+    if(v.customError) return 'Choose a smaller file for ' + fieldLabel(f) + '.'; // only the upload limits set one
+    if(v.valueMissing){
+      if(f.type === 'radio') return 'Choose Yes or No.';
+      if(f.type === 'checkbox') return 'Tick this box to continue.';
+      if(f.type === 'file') return 'Attach your ' + fieldLabel(f) + '.';
+      return fieldLabel(f) + ' is required.';
+    }
+    if(v.typeMismatch) return 'Enter a valid email address, such as you@company.com.';
+    return f.title || f.validationMessage;
+  }
+
+  function clearError(f){
+    f.classList.remove('invalid');
+    f.removeAttribute('aria-invalid');
+    var note = document.getElementById(f.getAttribute('aria-describedby') || '');
+    f.removeAttribute('aria-describedby');
+    if(note) note.remove();
+  }
+
+  function showError(f, text){
+    clearError(f);
+    var id = f.name + '-error';
+    f.classList.add('invalid');
+    f.setAttribute('aria-invalid', 'true');
+    f.setAttribute('aria-describedby', id);
+    if(document.getElementById(id)) return; // the other half of a Yes/No pair already shows it
+    var note = document.createElement('span');
+    note.className = 'field-error is-visible';
+    note.id = id;
+    note.textContent = text;
+    note.dataset.reason = errorText(f);
+    f.closest('.form-group, .file-upload-group').appendChild(note);
+  }
+
+  function refreshErrors(e){
+    if(e.type === 'input' && e.target.type === 'file') return; // its size is checked on the change event that follows
+    form.querySelectorAll('[aria-invalid]').forEach(function(f){
+      var note = document.getElementById(f.getAttribute('aria-describedby'));
+      if(hiddenInStep(f) || f.checkValidity()){
+        clearError(f);
+        stepErrors.textContent = ''; // its list is out of date now
+      } else if(note && note.dataset.reason !== errorText(f)) showError(f, errorText(f));
+    });
+  }
+  form.addEventListener('input', refreshErrors);
+  form.addEventListener('change', refreshErrors);
+
   /* ---------- Step navigation ---------- */
   function showStep(n){
+    stepErrors.textContent = '';
+    form.querySelectorAll('[aria-invalid]').forEach(clearError);
     currentStep = Math.max(1, Math.min(TOTAL_STEPS, n));
     steps.forEach(function(s){
       s.style.display = (parseInt(s.dataset.step,10) === currentStep) ? '' : 'none';
@@ -172,17 +233,20 @@
     var stepEl = form.querySelector('.app-step[data-step="' + n + '"]');
     if(!stepEl) return true;
     var fields = stepEl.querySelectorAll('input, select, textarea');
-    var ok = true; var firstBad = null;
+    var ok = true; var firstBad = null; var names = [];
+    fields.forEach(clearError);
     fields.forEach(function(f){
-      f.classList.remove('invalid');
       if(f.type === 'hidden') return;
       if(f.offsetParent === null) return; // skip hidden fields
       if(!f.checkValidity()){
-        f.classList.add('invalid');
+        showError(f, errorText(f));
+        var name = fieldLabel(f);
+        if(names.indexOf(name) < 0) names.push(name);
         if(!firstBad) firstBad = f;
         ok = false;
       }
     });
+    stepErrors.textContent = ok ? '' : 'Not finished yet. Please check: ' + names.join(', ') + '.';
     if(!ok && firstBad){
       firstBad.focus();
       firstBad.scrollIntoView({behavior:'smooth', block:'center'});
@@ -234,6 +298,25 @@
     } catch(e){ /* localStorage unavailable */ }
   }
 
+  function hiddenInStep(f){
+    for(var el = f; !el.classList.contains('app-step'); el = el.parentElement){
+      if(el.style.display === 'none') return true;
+    }
+    return false;
+  }
+
+  // The first step before n with an answer missing, or n. These steps are off screen, so offsetParent
+  // (which validateStep uses) would call every field hidden.
+  function firstUnfinishedStep(n){
+    for(var i = 1; i < n; i++){
+      var fields = form.querySelectorAll('.app-step[data-step="' + i + '"] :is(input, select, textarea)');
+      for(var j = 0; j < fields.length; j++){
+        if(!hiddenInStep(fields[j]) && !fields[j].checkValidity()) return i;
+      }
+    }
+    return n;
+  }
+
   function restoreDraft(){
     try{
       var raw = localStorage.getItem(STORAGE_KEY);
@@ -252,17 +335,29 @@
         else if(el.type === 'radio'){
           var radios = form.querySelectorAll('[name="' + CSS.escape(k) + '"]');
           radios.forEach(function(r){ if(r.value === data[k]) r.checked = true; });
-        } else el.value = data[k];
+        } else {
+          el.value = data[k];
+          if(el.selectedIndex === -1) el.selectedIndex = 0; // that choice has left the list: show the placeholder
+        }
       });
       // Re-trigger conditional fields
       if(buildingSel) buildingSel.dispatchEvent(new Event('change'));
       var brokerChecked = form.querySelector('input[name="working-with-broker"]:checked');
       if(brokerChecked) brokerChecked.dispatchEvent(new Event('change'));
       if(diffEmailCb && diffEmailCb.checked) diffEmailCb.dispatchEvent(new Event('change'));
-      if(data.__step) showStep(data.__step);
+      // Only the step on screen is checked before sending, so never reopen past one that is unfinished.
+      var savedStep = data.__step || 1;
+      showStep(firstUnfinishedStep(savedStep));
+      if(currentStep < savedStep) validateStep(currentStep);
+      var buildingGone = buildingSel && data[buildingSel.name] && !buildingSel.value;
+      var goneMsg = 'The building in your draft is no longer listed. Please choose a building again.';
+      if(buildingGone){
+        showError(buildingSel, goneMsg);
+        stepErrors.textContent = goneMsg + (form.querySelectorAll('[aria-invalid]').length > 1 ? ' ' + stepErrors.textContent : '');
+      }
       // Notify about non-restorable file inputs
       var hasFiles = form.querySelector('input[type="file"]');
-      var noticeMsg = 'Draft restored. Note: uploaded documents weren\'t saved with your draft — please re-attach them in Step 4 before submitting.';
+      var noticeMsg = 'Draft restored. ' + (buildingGone ? goneMsg + ' ' : '') + 'Note: uploaded documents weren\'t saved with your draft — please re-attach them in Step 4 before submitting.';
       if(draftStatus) draftStatus.textContent = noticeMsg;
       if(hasFiles) window.alert(noticeMsg);
     } catch(e){ /* ignore */ }

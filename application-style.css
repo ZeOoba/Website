@@ -117,6 +117,16 @@
 .app-captcha{margin-top:24px}
 .app-captcha [data-netlify-recaptcha]{min-height:78px;display:flex;align-items:center}
 
+/* Phones: long web addresses and file names wrap, and Google's fixed 304px reCAPTCHA box fits inside its card */
+.legal-block a,.file-upload-hint{overflow-wrap:anywhere}
+@media(max-width:440px){.app-card{padding:24px 16px}}
+@media(max-width:385px){.app-captcha .g-recaptcha{zoom:.89}}
+@media(max-width:352px){
+  .app-captcha .g-recaptcha{zoom:.78}
+  .app-nav{gap:8px}
+  .app-nav .btn{min-width:0;padding-left:16px;padding-right:16px}
+}
+
 /* File feedback colors */
 .file-upload-hint[style*="color"]{font-style:normal;font-weight:500}
 

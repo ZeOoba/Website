@@ -43,7 +43,7 @@ after(async () => {
   if (server) await server.close();
 });
 
-// Open the application, jump to step 4 and fill everything in it except the
+// Open the application, fill everything, continue to step 4, and leave out the
 // three uploads. Returns the page plus the list of POSTs the form attempted.
 async function openStep4() {
   const context = await browser.newContext();
@@ -62,8 +62,6 @@ async function openStep4() {
   await page.goto(`${server.url}/tenant-application.html`, { waitUntil: 'load' });
 
   await page.evaluate(() => {
-    document.querySelectorAll('.app-step').forEach((s) => { s.style.display = s.dataset.step === '4' ? '' : 'none'; });
-    document.getElementById('btnSubmit').style.display = '';
     // script.js's generic validator checks EVERY control in the form, not just the
     // visible step, so a realistic submit needs all four steps filled in.
     const form = document.getElementById('applicationForm');
@@ -80,6 +78,7 @@ async function openStep4() {
     // Stand-in for a solved reCAPTCHA; the form does not send without one (recaptcha-guard.test.mjs).
     const t = document.createElement('textarea'); t.name = 'g-recaptcha-response'; t.value = 'test-token'; t.hidden = true; form.append(t);
   });
+  for (let i = 0; i < 3; i++) await page.click('#btnNext'); // the form only sends from step 4
   return { page, posts, context };
 }
 

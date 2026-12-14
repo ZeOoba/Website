@@ -31,15 +31,32 @@ export async function headerSettled(page) {
 }
 
 /**
- * Resolves once no CSS transition is running. Wait for this before a click.
+ * Resolves once no CSS transition or animation is running. Wait for this before a click.
  * Playwright will not click a button that moves or changes size between two frames. After such a miss it scrolls
  * the button to the top edge of the window, then the bottom edge, where the fixed announcement bar and the cookie
  * banner cover it, and it pauses longer before each new try: about 1.5 s for one click. Buttons here change size
- * when the styles switch on, when the window is resized, and for a moment after each press (.btn:active).
+ * when the styles switch on, when the window is resized, and for a moment after each press (.btn:active). Each
+ * step of the lease form slides in when it appears (@keyframes appStepIn). No page has an animation that never ends.
  */
-export async function transitionsDone(page) {
+export async function animationsDone(page) {
   await page.waitForFunction(() => {
-    document.body.getBoundingClientRect(); // apply pending styles now, so the transitions they start are listed
-    return !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running');
+    document.body.getBoundingClientRect(); // apply pending styles now, so the animations they start are listed
+    return !document.getAnimations().some((a) => a.playState === 'running'); // lists transitions too
   }, null, { timeout: 15_000 });
+}
+
+/**
+ * An ordinary click (never forced), made once the button is in the middle of the window and has stopped moving.
+ * Playwright does not scroll a button that is on screen but behind the cookie banner; a visitor would. Scrolling
+ * comes first because it starts the fade-and-slide of a form that had not been on screen yet, two frames later.
+ * Pass 'check' or 'uncheck' for a checkbox or radio button: the same click, which also proves the box changed.
+ * Launch the browser with --disable-smooth-scrolling, or a page that glides can still be moving at the click.
+ */
+export async function press(page, selector, action = 'click') {
+  await page.locator(selector).evaluate((el) => new Promise((resolve) => {
+    el.scrollIntoView({ block: 'center' });
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }));
+  await animationsDone(page);
+  await page[action](selector);
 }

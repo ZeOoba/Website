@@ -12,6 +12,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve-dist.mjs';
+import { stylesApplied } from './support/settled.mjs';
 
 const T = { timeout: 120_000 };
 let server;
@@ -78,6 +79,7 @@ async function open(saved) {
     return route.fulfill({ response: res, body: html });
   });
   await page.goto(`${server.url}/tenant-application`, { waitUntil: 'load' });
+  await stylesApplied(page); // the phone-width test measures layout
   return { context, page, posts, dialogs };
 }
 

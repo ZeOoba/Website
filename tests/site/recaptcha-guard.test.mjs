@@ -17,6 +17,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve-dist.mjs';
+import { stylesApplied } from './support/settled.mjs';
 
 let server;
 let browser;
@@ -36,7 +37,7 @@ const asNetlifyServes = (html) => html
   .replace(/(<form\b[^>]*?) data-netlify="true"/g, '$1')
   .replace(PLACEHOLDER, '<div><div class="g-recaptcha"></div></div>');
 
-async function open(pathname, { postStatus = 200, postDelay = 0, withoutScriptJs = false, draft } = {}) {
+async function open(pathname, { postStatus = 200, holdPostUntil, withoutScriptJs = false, draft } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   if (draft) await context.addInitScript((d) => localStorage.setItem('ora_lease_app_draft_v1', d), JSON.stringify(draft));
   const page = await context.newPage();
@@ -48,7 +49,7 @@ async function open(pathname, { postStatus = 200, postDelay = 0, withoutScriptJs
     if (withoutScriptJs && new URL(req.url()).pathname === '/script.js') return route.abort();
     if (req.method() === 'POST') {
       posts.push(req.postData() || '');
-      if (postDelay) await new Promise((r) => setTimeout(r, postDelay));
+      await holdPostUntil;
       return route.fulfill({ status: postStatus, contentType: 'text/html', body: '<title>received</title>' });
     }
     if (req.resourceType() !== 'document') return route.continue();
@@ -56,6 +57,7 @@ async function open(pathname, { postStatus = 200, postDelay = 0, withoutScriptJs
     return route.fulfill({ response: res, body: asNetlifyServes(await res.text()) });
   });
   await page.goto(server.url + pathname, { waitUntil: 'load' });
+  await stylesApplied(page); // the phone-width tests measure layout
   return { context, page, posts };
 }
 
@@ -200,7 +202,12 @@ for (const f of FORMS.filter((x) => x.success)) {
 }
 
 test('lease application: more clicks while it is sending neither resend the token nor leave a draft behind', { timeout: 120_000 }, async () => {
-  const { context, page, posts } = await open('/tenant-application', { postDelay: 2_000 });
+  // The send stays in flight until the page reports its last click, however late its timers run: a fixed
+  // delay let a busy machine leave the page before that click (2026-12-14).
+  let lastClickDone;
+  const holdPostUntil = new Promise((resolve) => { lastClickDone = resolve; });
+  const { context, page, posts } = await open('/tenant-application', { holdPostUntil });
+  page.on('console', (m) => { if (m.text() === 'last click done') lastClickDone(); });
   try {
     await fillLease(page);
     await loadWidget(page);
@@ -211,7 +218,7 @@ test('lease application: more clicks while it is sending neither resend the toke
       setTimeout(() => button.click(), 0);
       setTimeout(() => button.click(), 300);
       setTimeout(() => { document.getElementById('typed-signature').focus(); document.getElementById('typed-signature').blur(); }, 700);
-      setTimeout(() => { button.click(); sessionStorage.setItem('third-click', document.querySelector(m)?.textContent ?? ''); }, 1_100);
+      setTimeout(() => { button.click(); sessionStorage.setItem('third-click', document.querySelector(m)?.textContent ?? ''); console.log('last click done'); }, 1_100);
     }, MSG);
     await page.waitForURL('**/application-received');
     assert.match(await page.evaluate(() => sessionStorage.getItem('third-click')), /still sending/i);

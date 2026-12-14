@@ -17,6 +17,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve-dist.mjs';
+import { stylesApplied } from './support/settled.mjs';
 
 let server;
 let browser;
@@ -56,6 +57,7 @@ async function open(pathname, { postStatus = 200, postDelay = 0, withoutScriptJs
     return route.fulfill({ response: res, body: asNetlifyServes(await res.text()) });
   });
   await page.goto(server.url + pathname, { waitUntil: 'load' });
+  await stylesApplied(page); // the phone-width tests measure layout
   return { context, page, posts };
 }
 

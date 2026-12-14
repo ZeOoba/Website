@@ -17,6 +17,7 @@ import path from 'node:path';
 import url from 'node:url';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve-dist.mjs';
+import { headerSettled, stylesApplied } from './support/settled.mjs';
 
 const ROOT = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 const DIST = path.join(ROOT, 'dist');
@@ -79,7 +80,7 @@ for (const { width, scrollbar } of [{ width: 1280, scrollbar: 0 }, { width: 1280
         await page.goto(server.url + p, { waitUntil: 'load' });
         // Measure the settled layout: privacy/terms define the DM Sans face only in the async styles.css, so
         // document.fonts.ready can resolve before the face exists. The fallback-font state has its own test below.
-        await page.waitForFunction(() => [...document.fonts].some((f) => /DM Sans/.test(f.family) && f.status === 'loaded'), null, { timeout: 15_000 });
+        await headerSettled(page);
         if (scrollbar) await page.addStyleTag({ content: `.nav{right:${scrollbar}px!important}` });
         const m = await page.evaluate(() => {
           const links = document.querySelector('.nav__links');
@@ -118,6 +119,7 @@ test('before the webfonts load (fallback faces), no header item runs past the 12
   try {
     for (const p of ['/', '/sell-your-building', '/available-space', '/privacy', '/terms']) {
       await page.goto(server.url + p, { waitUntil: 'load' });
+      await stylesApplied(page);
       const m = await page.evaluate(() => ({
         right: Math.max(...[...document.querySelectorAll('.nav__links a')].map((a) => a.getBoundingClientRect().right)),
         vw: document.documentElement.clientWidth,
@@ -137,7 +139,7 @@ test('the 404 header keeps every label on one line: fits from 1280px, scrolls si
     for (const width of [1280, 1366, 1024, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(server.url + '/404.html', { waitUntil: 'load' });
-      await page.evaluate(() => document.fonts && document.fonts.ready);
+      await headerSettled(page);
       const m = await page.evaluate(() => {
         const list = document.querySelector('.site-nav__links');
         const links = [...list.querySelectorAll('a')];
@@ -161,6 +163,7 @@ test('on a short phone the open mobile menu scrolls, so its last item can be rea
   const page = await ctx.newPage();
   try {
     await page.goto(server.url + '/', { waitUntil: 'load' });
+    await stylesApplied(page);
     await page.click('.nav__mobile-btn');
     const m = await page.evaluate(() => {
       const menu = document.getElementById('mobileNav');

@@ -223,7 +223,7 @@
   window.addEventListener('pageshow', function(e){ if(e.persisted) sent = false; });
 
   function saveDraft(silent){
-    if(sent) return;
+    if(sent && silent) return; // the Save draft button always saves
     try{
       var payload = getDraftPayload();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));

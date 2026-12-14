@@ -272,3 +272,40 @@ test('lease application: a token in a draft saved before this change is not rest
     await context.close();
   }
 });
+
+test('lease application: Save Draft still works when a send was interrupted and the visitor is still on the page', { timeout: 120_000 }, async () => {
+  const { context, page } = await open('/tenant-application');
+  try {
+    await fillLease(page);
+    await loadWidget(page);
+    await solve(page, 'token-1');
+    // Stands in for the Stop button: every handler sees a send going ahead, then the browser stays here.
+    await page.evaluate(() => window.addEventListener('submit', (e) => e.preventDefault()));
+    await submit(page, '#btnSubmit');
+    assert.equal(await page.evaluate(() => localStorage.getItem('ora_lease_app_draft_v1')), null, 'precondition: the send cleared the draft');
+    await page.click('#btnSaveDraft');
+    assert.ok(await page.evaluate(() => localStorage.getItem('ora_lease_app_draft_v1')), 'Save Draft saved nothing');
+    assert.match(await page.innerText('#draftStatus'), /draft saved/i);
+  } finally {
+    await context.close();
+  }
+});
+
+for (const f of FORMS.filter((x) => x.success)) {
+  test(`${f.name}: the 304px reCAPTCHA widget fits a 320px phone`, { timeout: 120_000 }, async () => {
+    const { context, page } = await open(f.path);
+    try {
+      await page.setViewportSize({ width: 320, height: 800 });
+      const box = await page.evaluate(() => {
+        const widget = document.querySelector('.g-recaptcha');
+        widget.innerHTML = '<div style="width:304px;height:78px"></div>'; // the size Google draws
+        const { left, right } = widget.firstChild.getBoundingClientRect();
+        return { left, right, width: document.documentElement.clientWidth, scrolls: document.documentElement.scrollWidth };
+      });
+      assert.ok(box.left >= 0 && box.right <= box.width, `widget runs off the screen: ${JSON.stringify(box)}`);
+      assert.ok(box.scrolls <= box.width, `the page scrolls sideways: ${JSON.stringify(box)}`);
+    } finally {
+      await context.close();
+    }
+  });
+}

@@ -78,6 +78,7 @@ const CMDS = {
   listings: test('listings-ui.test.mjs'),
   leadSource: test('lead-source.test.mjs'),
   recaptcha: test('recaptcha-guard.test.mjs'),
+  leaseDraft: test('lease-draft.test.mjs'),
   ownerNav: test('owner-nav.test.mjs'),
   chatLead: ['--test', '--test-reporter=spec', 'tests/functions/chat-lead.test.js'],
   formHooks: ['--test', '--test-reporter=spec', 'tests/scripts/form-hooks.test.js'],

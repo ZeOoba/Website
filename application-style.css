@@ -65,8 +65,10 @@
 .form-group textarea{resize:vertical;min-height:88px;font-family:var(--font-body)}
 .form-group input[readonly]{background:#F8F6F1;color:var(--slate);cursor:not-allowed}
 .form-group .invalid{border-color:#B0432F;box-shadow:0 0 0 3px rgba(176,67,47,.12)}
-.form-group .field-error{display:none;color:#B0432F;font-size:12px;margin-top:4px}
-.form-group .field-error.is-visible{display:block}
+.field-error{display:none;color:#B0432F;font-size:13px;margin-top:6px}
+.field-error.is-visible{display:block}
+.app-step-errors{color:#B0432F;font-size:14px;margin:16px 0}
+.app-step-errors:empty{margin:0}
 
 .app-row{display:grid;grid-template-columns:1fr;gap:0 16px}
 @media(min-width:600px){.app-row{grid-template-columns:1fr 1fr}}

@@ -274,7 +274,7 @@ New `tests/site/*.test.mjs` files are picked up automatically by `scripts/run-si
 |---|---|---|
 | `ci.yml` (CI) | PR, push to `main`, manual | Required `Build & verify` job; manual `eval-chat` job with an `eval_base` URL |
 | `lighthouse.yml` (Lighthouse) | PR, manual | Informational (`continue-on-error`) budget on home, for-brokers, available-space, sell-your-building |
-| `mutation.yml` (Mutation tests) | PRs touching the checks, manual | Breaks a copy of the site per `tests/mutation/cases.mjs` and requires the named check to fail |
+| `mutation.yml` (Mutation tests) | PRs touching the checks, manual | Breaks a copy of the site per `tests/mutation/cases.mjs` and requires the named check to fail. Each case runs only the test it names, after that test has passed on the unbroken copy |
 | `live-csp.yml` (Live CSP) | Daily, successful production `deployment_status`, manual | Confirms the CSP the live site serves allows every inline script it serves |
 
 Runners come from the `CI_RUNNER` repository variable (a JSON label array); unset means GitHub-hosted `ubuntu-24.04`. Fork PRs never run on a self-hosted runner. No workflow deploys.

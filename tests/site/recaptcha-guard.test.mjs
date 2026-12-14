@@ -17,14 +17,17 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve-dist.mjs';
-import { stylesApplied } from './support/settled.mjs';
+import { stylesApplied, transitionsDone } from './support/settled.mjs';
 
 let server;
 let browser;
 
 before(async () => {
   server = await startServer({ port: 0 });
-  browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
+  // The lease form glides back to its top after every step. Playwright chases the moving Continue button while it
+  // slides under the cookie banner and off the screen: 2 to 4 s a click, and over 30 s on a busy machine. The page
+  // asks for the glide in script, so reducedMotion: 'reduce' does not stop it; this switch makes every scroll a jump.
+  browser = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined, args: ['--disable-smooth-scrolling'] });
 }, { timeout: 120_000 });
 
 after(async () => {
@@ -61,6 +64,18 @@ async function open(pathname, { postStatus = 200, postDelay = 0, withoutScriptJs
   return { context, page, posts };
 }
 
+// An ordinary click (never forced), made once the button is in the middle of the window and has stopped moving.
+// Playwright does not scroll a button that is on screen but behind the cookie banner; a visitor would. Scrolling
+// comes first because it starts the fade-and-slide of a form that had not been on screen yet, two frames later.
+async function press(page, selector) {
+  await page.locator(selector).evaluate((el) => new Promise((resolve) => {
+    el.scrollIntoView({ block: 'center' });
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }));
+  await transitionsDone(page);
+  await page.click(selector);
+}
+
 // Google's widget adds this textarea when it loads and fills it when the visitor passes.
 const loadWidget = (page) => page.evaluate(() => {
   const t = document.createElement('textarea');
@@ -91,7 +106,7 @@ async function fill(page, form) {
 async function fillLease(page) {
   await fill(page, '#applicationForm');
   for (const id of ['credit-report', 'drivers-license', 'articles']) await page.setInputFiles(`#upload-${id}`, pdf(`${id}.pdf`));
-  for (let i = 0; i < 3; i++) await page.click('#btnNext');
+  for (let i = 0; i < 3; i++) await press(page, '#btnNext');
   await page.waitForSelector('#btnSubmit', { state: 'visible' });
 }
 
@@ -104,7 +119,7 @@ const FORMS = [
 const MSG = '#recaptcha-message';
 
 async function submit(page, selector) {
-  await page.click(selector);
+  await press(page, selector);
   await page.waitForTimeout(300);
 }
 
@@ -178,7 +193,7 @@ test('lease application: a blocked send keeps the saved draft, and the draft nev
 
     await loadWidget(page);
     await solve(page, 'token-1');
-    await page.click('#btnSaveDraft');
+    await press(page, '#btnSaveDraft');
     assert.equal('g-recaptcha-response' in (await draft()), false, 'a restored token would look solved but be expired');
   } finally {
     await context.close();
@@ -285,7 +300,7 @@ test('lease application: Save Draft still works when a send was interrupted and 
     await page.evaluate(() => window.addEventListener('submit', (e) => e.preventDefault()));
     await submit(page, '#btnSubmit');
     assert.equal(await page.evaluate(() => localStorage.getItem('ora_lease_app_draft_v1')), null, 'precondition: the send cleared the draft');
-    await page.click('#btnSaveDraft');
+    await press(page, '#btnSaveDraft');
     assert.ok(await page.evaluate(() => localStorage.getItem('ora_lease_app_draft_v1')), 'Save Draft saved nothing');
     assert.match(await page.innerText('#draftStatus'), /draft saved/i);
   } finally {
@@ -318,7 +333,7 @@ test('lease application: Enter on an earlier step never sends, even with the reC
     await fillLease(page);
     await loadWidget(page);
     await solve(page, 'token-1');
-    for (let i = 0; i < 3; i++) await page.click('#btnBack');
+    for (let i = 0; i < 3; i++) await press(page, '#btnBack');
 
     await page.fill('#applicant-email', '');
     await page.press('#monthly-rent', 'Enter');
@@ -333,8 +348,8 @@ test('lease application: Enter on an earlier step never sends, even with the reC
     assert.equal(posts.length, 0, 'Enter on step 1 sent the application');
     assert.match(await page.innerText('#stepLabel'), /step 2 of 4/i);
 
-    for (let i = 0; i < 2; i++) await page.click('#btnNext');
-    await page.click('#btnSubmit');
+    for (let i = 0; i < 2; i++) await press(page, '#btnNext');
+    await press(page, '#btnSubmit');
     await page.waitForURL('**/application-received');
     assert.equal(posts.length, 1, 'the finished application still sends, with the check solved earlier');
     assert.match(posts[0], /token-1/);
@@ -353,7 +368,7 @@ for (const width of [320, 352, 375, 390, 440]) {
       await page.setInputFiles('#upload-articles', pdf('Articles_of_Organization_Smith_Family_Holdings_Management_LLC_signed_final_copy.pdf'));
       await page.evaluate(() => { document.querySelector('.g-recaptcha').innerHTML = '<div style="width:304px;height:78px"></div>'; }); // the size Google draws
       for (let step = 1; step <= 4; step++) {
-        if (step > 1) await page.click('#btnNext');
+        if (step > 1) await press(page, '#btnNext');
         assert.match(await page.innerText('#stepLabel'), new RegExp(`step ${step} of 4`, 'i'));
         const scrolls = await page.evaluate(() => document.documentElement.scrollWidth);
         assert.ok(scrolls <= width, `step ${step} is ${scrolls}px wide`);

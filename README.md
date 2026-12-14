@@ -224,7 +224,7 @@ Set these in the Netlify site environment. Names only; values are never committe
 | `RECAPTCHA_SECRET_KEY` | Server-side reCAPTCHA verification (broker upload) |
 | `NETLIFY_WEBHOOK_SECRET` | Signature check on the `submission_created` notify webhooks |
 | `INTAKE_TOKEN_SECRET` | HMAC for broker intake tokens and signature alerts |
-| `FORMS_SPAM_READ_TOKEN` | Netlify personal access token (Functions scope) for `spam-application-alert`. Full account access, so keep it secret; a Netlify password reset or the expiry date kills it, and the function then emails Gabriel |
+| `FORMS_SPAM_READ_TOKEN` | Netlify personal access token (Functions scope) for `spam-application-alert` and `spam-lead-digest`. Full account access, so keep it secret; a Netlify password reset or the expiry date kills it, and the function then emails Gabriel |
 | `FORMS_INTERNAL_SECRET` | Internal-forms HMAC header (falls back to `INTAKE_TOKEN_SECRET`) |
 | `CHAT_LEAD_FORMS_TIMEOUT_MS`, `CHAT_LEAD_GRAPH_TIMEOUT_MS`, `CHAT_LEAD_LOG_TIMEOUT_MS` | Optional chat-lead timeouts |
 | `RCT_BENCHMARK_JSON`, `RCT_BENCHMARK_PIN_KEY` | Broker scoring: the RCT replacement-cost floor table and market list (governor-level; JSON, Functions scope), and the key for its HMAC pin. Missing, malformed or not the pinned table → every score is withheld as `unavailable`. See `docs/rct-benchmark-config.md` |
@@ -332,6 +332,7 @@ Both generators run with `--check` inside `npm run build`, so hand edits or forg
 | `functions/contact-notify.js`, `checklist-notify.js`, `owner-lead-notify.js`, `tenant-application-processor.js` | `submission_created` URL hooks set in the Netlify UI | Verify the webhook signature, gate on `form_name`, notify via Graph |
 | `functions/signature-alert.mjs` | Called by the notify functions | Throttled alert (one per UTC hour) when a webhook signature is rejected |
 | `functions/spam-application-alert.mjs` | Scheduled, every 15 minutes (published deploy only) | Emails Gabriel and Eric when Netlify's spam filter holds a lease application, which otherwise triggers no notification |
+| `functions/spam-lead-digest.mjs` | Scheduled, mornings (12:00 UTC, retries at 13:00 and 14:00; published deploy only) | Emails Gabriel one daily list of what the spam filter held on the contact, leasing, listing, seller, chat and checklist forms; sends nothing when nothing is held |
 
 Functions that use Netlify Blobs are V2 ESM (`.mjs`) and must not export `handler`; `tests/functions/broker-v2-runtime-contract.test.js` and `esm-cjs-bundling-contract.test.js` enforce it. The Anthropic model id lives in one place, `netlify/functions/_shared/models.json`.
 

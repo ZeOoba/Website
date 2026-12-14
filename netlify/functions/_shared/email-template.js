@@ -129,4 +129,28 @@ function renderSpamHoldEmail({ applications, reviewUrl }) {
   };
 }
 
-module.exports = { renderTenantEmail, renderBrokerEmail, renderScoreFollowupEmail, renderSpamHoldEmail };
+// Most of this is junk, and mail clients turn a bare address into a link, so links are taken out rather than escaped.
+const withoutLinks = (text) => String(text || '').replace(/(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)+\/\S*/gi, '[link removed]');
+
+// groups: [{ label, reviewUrl, total, truncated, leads: [{ receivedAt, name, email, phone, note }] }], missing: form names.
+function renderSpamDigestEmail({ groups, missing }) {
+  const cell = 'padding:6px 12px;font-family:Arial,sans-serif;font-size:13px;color:#2D2D2D;';
+  const row = (html, extra = '') => `<tr><td style="${cell}${extra}">${html}</td></tr>`;
+  const total = groups.reduce((n, g) => n + g.total, 0);
+  const rows = [
+    row("Netlify's spam filter held these, so no normal email went out and the sender was not told. Most are likely junk. If one is real, open that form's spam list, tick it and choose <b>Mark as verified</b>."),
+    ...groups.flatMap((g) => [
+      row(`<b>${escapeHtml(g.label)}</b> (${g.total}) · <a href="${escapeHtml(g.reviewUrl)}">open the spam list</a>`, 'padding-top:20px;font-size:15px;'),
+      ...g.leads.map((l) => row(`<b>${escapeHtml(withoutLinks(l.name) || 'No name')}</b> · ${[l.email, l.phone, l.receivedAt].filter(Boolean).map((v) => escapeHtml(withoutLinks(v))).join(' · ')}${l.note ? `<br><span style="color:#596B7D;">${escapeHtml(withoutLinks(l.note))}</span>` : ''}`, 'border-bottom:1px solid #E8E4DE;')),
+      ...(g.total > g.leads.length ? [row(`${g.total - g.leads.length} more in the spam list.`)] : []),
+      ...(g.truncated ? [row('This form holds too many to read them all. Delete the junk ones so real leads are seen.')] : []),
+    ]),
+    ...(missing.length ? [row(`<b>Not checked:</b> Netlify no longer lists ${escapeHtml(missing.join(', '))}.`, 'padding-top:20px;')] : []),
+  ].join('');
+  return {
+    subject: total ? `${total} website lead${total === 1 ? '' : 's'} held as spam` : 'Website leads held as spam: needs attention',
+    html: renderShell({ heading: 'Website leads held as spam', rows, links: '' }),
+  };
+}
+
+module.exports = { renderTenantEmail, renderBrokerEmail, renderScoreFollowupEmail, renderSpamHoldEmail, renderSpamDigestEmail };

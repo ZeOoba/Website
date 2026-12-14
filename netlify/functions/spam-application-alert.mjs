@@ -26,16 +26,19 @@ const FAILURE_TO = ['ggoldberg@oxfordra.net'];
 
 const MINUTE = 60_000;
 const LOOKBACK_MS = 14 * 24 * 60 * MINUTE; // long enough to catch up after a dead token is replaced
-const STORELESS_LOOKBACK_MS = 20 * MINUTE; // one run plus slack: at most one repeat when Blobs cannot remember
+const STORELESS_LOOKBACK_MS = 20 * MINUTE; // one run plus slack: a repeat or two at most when Blobs cannot remember
 const OUTAGE_MS = 2 * 60 * MINUTE;
 const MAX_PER_MAIL = 20;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 3;
-// The platform kills a run at 30 s. Worst case: 12 s for all API reads, 8 s per mail, and 1.5 s per round of store
-// calls. The Blobs client retries a failing call for about 25 s on its own, so an unbounded one would eat the run.
+// The platform kills a run at 30 s. The Blobs client retries a failing call for about 25 s on its own, so every store
+// call is bounded. Worst cases: alert 12 + 1.5 + 1.5 + 8 + 1.5; failure notice 12 + 1.5 + 6 + 8 + 1.5 (both under 30).
+// A run that sent the alert starts the too-many notice only before NOTICE_START_LIMIT_MS, which keeps it under too.
 const API_TIMEOUT_MS = 12_000;
 const MAIL_TIMEOUT_MS = 8000;
 const STORE_TIMEOUT_MS = 1500;
+const CLAIM_TIMEOUT_MS = 6000; // above the client's 5 s first retry: a claim abandoned early can still land and use up the day
+const NOTICE_START_LIMIT_MS = 14_000;
 
 // `permanent`: will not fix itself, so report it now instead of waiting out OUTAGE_MS.
 class CheckError extends Error {
@@ -53,9 +56,10 @@ function withTimeout(promise, ms) {
 }
 
 // Every store call is bounded, and a store that will not open fails the call instead of the run.
-function boundedStore(storeFactory, ms) {
-  const call = (method) => (...args) => withTimeout((async () => storeFactory(STORE)[method](...args))(), ms);
-  return { get: call('get'), set: call('set'), delete: call('delete') };
+function boundedStore(storeFactory, ms, claimMs) {
+  const call = (method, limit = ms) => (...args) => withTimeout((async () => storeFactory(STORE)[method](...args))(), limit);
+  const claim = call('set', claimMs);
+  return { get: call('get'), set: call('set'), delete: call('delete'), claim: (key, body) => claim(key, body, { onlyIfNew: true }) };
 }
 
 async function apiGet(path, { token, fetchImpl, signal }) {
@@ -69,7 +73,7 @@ async function apiGet(path, { token, fetchImpl, signal }) {
   return body;
 }
 
-// `truncated`: every page read was full, so there may be more that were not read.
+// `truncated`: every page was full and the last still held recent ones, so some recent ones may not have been read.
 async function readSpam({ fetchImpl, at }) {
   const token = process.env.FORMS_SPAM_READ_TOKEN;
   if (!token) throw new CheckError('FORMS_SPAM_READ_TOKEN is not set in Netlify.', { permanent: true });
@@ -79,23 +83,23 @@ async function readSpam({ fetchImpl, at }) {
   const spam = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
     const rows = await apiGet(`/forms/${form.id}/submissions?state=spam&per_page=${PAGE_SIZE}&page=${page}`, api);
-    spam.push(...rows.filter((s) => at - Date.parse(s.created_at) <= LOOKBACK_MS));
+    const recent = rows.filter((s) => at - Date.parse(s.created_at) <= LOOKBACK_MS);
+    spam.push(...recent);
     // No early stop on age: that would rely on the API's sort order, which is not documented.
-    if (rows.length < PAGE_SIZE) return { formId: form.id, spam, truncated: false };
+    if (rows.length < PAGE_SIZE) break;
+    if (page === MAX_PAGES) return { formId: form.id, spam, truncated: recent.length > 0 };
   }
-  return { formId: form.id, spam, truncated: true };
+  return { formId: form.id, spam, truncated: false };
 }
 
 async function pickNew(spam, { store, at, canRemember }) {
-  const newest = () => spam.filter((s) => at - Date.parse(s.created_at) <= STORELESS_LOOKBACK_MS);
-  if (!canRemember) return newest();
-  try {
-    const seen = await Promise.all(spam.map((s) => store.get(`mailed-${s.id}`)));
-    return spam.filter((_, i) => seen[i] == null);
-  } catch (err) {
-    console.error('[spam-application-alert] store unreadable; using only the newest submissions', String(err));
-    return newest();
-  }
+  const isNewest = (s) => at - Date.parse(s.created_at) <= STORELESS_LOOKBACK_MS;
+  if (!canRemember) return spam.filter(isNewest);
+  // Each read stands alone: an unreadable one falls back to the age rule without affecting the rest.
+  const seen = await Promise.allSettled(spam.map((s) => store.get(`mailed-${s.id}`)));
+  const unread = seen.filter((r) => r.status === 'rejected');
+  if (unread.length) console.error(`[spam-application-alert] ${unread.length} of ${seen.length} store reads failed`, String(unread[0].reason));
+  return spam.filter((s, i) => (seen[i].status === 'fulfilled' ? seen[i].value == null : isNewest(s)));
 }
 
 const toApplication = (s) => ({
@@ -121,7 +125,7 @@ async function reportFailure(err, { store, at, mail }) {
       if (at - lastOk < OUTAGE_MS) return;
     }
     // Create-only, so one run wins the day. Unproven claim: send nothing.
-    const claim = await store.set(key, describe(err), { onlyIfNew: true });
+    const claim = await store.claim(key, describe(err));
     if (!claim || !claim.modified || !claim.etag) return;
   } catch (storeErr) {
     console.error('[spam-application-alert] store unavailable; failure not mailed', String(storeErr));
@@ -145,9 +149,9 @@ async function reportFailure(err, { store, at, mail }) {
   }
 }
 
-export async function runSpamAlert({ fetchImpl = fetch, storeFactory = getStore, sendMailImpl = sendMail, now = Date.now, storeTimeoutMs = STORE_TIMEOUT_MS } = {}) {
+export async function runSpamAlert({ fetchImpl = fetch, storeFactory = getStore, sendMailImpl = sendMail, now = Date.now, storeTimeoutMs = STORE_TIMEOUT_MS, claimTimeoutMs = CLAIM_TIMEOUT_MS } = {}) {
   const at = now();
-  const store = boundedStore(storeFactory, storeTimeoutMs);
+  const store = boundedStore(storeFactory, storeTimeoutMs, claimTimeoutMs);
   const mail = (message) => sendMailImpl(message, { fetchImpl, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) });
 
   let found;
@@ -161,8 +165,8 @@ export async function runSpamAlert({ fetchImpl = fetch, storeFactory = getStore,
   // Doubles as the test of whether this run can remember what it mails.
   const canRemember = await remember(store, 'last-ok', at);
   const result = await mailNew(found, { store, at, mail, canRemember });
-  // Last, so a slow notice can never cost an applicant's alert.
-  if (found.truncated) {
+  // Last, so a slow notice can never cost an applicant's alert. Skipped when late: the next run sends it.
+  if (found.truncated && now() - at < NOTICE_START_LIMIT_MS) {
     await reportFailure(new CheckError(`More than ${PAGE_SIZE * MAX_PAGES} are held, which is more than it reads. Delete the junk ones so real applications are seen.`, { permanent: true }), { store, at, mail });
   }
   return result;

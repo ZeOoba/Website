@@ -32,7 +32,7 @@ const held = (id, ageMs = 5 * MIN, data = {}) => ({
 });
 
 /** Create-only writes, plus switches for the failures that matter: true throws, 'hangs' never settles. */
-function fakeStore({ readFails = false, writeFails = false, openFails = false } = {}) {
+function fakeStore({ readFails = false, writeFails = false, openFails = false, hangsOn = null, claimMs = 0 } = {}) {
   const data = new Map();
   const never = () => new Promise(() => {});
   return {
@@ -40,11 +40,12 @@ function fakeStore({ readFails = false, writeFails = false, openFails = false } 
     storeFactory: () => {
       if (openFails) throw new Error('no blobs environment');
       return {
-      async get(key) { if (readFails === 'hangs') return never(); if (readFails) throw new Error('blobs down'); return data.has(key) ? data.get(key) : null; },
+      async get(key) { if (readFails === 'hangs' || key === hangsOn) return never(); if (readFails) throw new Error('blobs down'); return data.has(key) ? data.get(key) : null; },
       async set(key, body, opts = {}) {
         if (writeFails === 'hangs') return never();
         if (writeFails === 'silent') return { modified: true, etag: '' }; // a failed write as the client can report it
         if (writeFails) throw new Error('blobs down');
+        if (opts.onlyIfNew && claimMs) await new Promise((r) => setTimeout(r, claimMs));
         if (opts.onlyIfNew && data.has(key)) return { modified: false };
         data.set(key, body);
         return { modified: true, etag: '"e1"' };
@@ -56,7 +57,7 @@ function fakeStore({ readFails = false, writeFails = false, openFails = false } 
 }
 
 /** Newest first and paged, like the live API. */
-function harness({ spam = [], forms = [FORM], formsStatus = 200, spamStatus = 200, store = fakeStore(), mailFails = false, token = 'tok', at = NOW } = {}) {
+function harness({ spam = [], forms = [FORM], formsStatus = 200, spamStatus = 200, store = fakeStore(), mailFails = false, token = 'tok', at = NOW, elapsedMs = 0 } = {}) {
   const mails = [];
   const calls = [];
   const mailOptions = [];
@@ -68,8 +69,9 @@ function harness({ spam = [], forms = [FORM], formsStatus = 200, spamStatus = 20
       if (token === undefined || token === null) delete process.env.FORMS_SPAM_READ_TOKEN; else process.env.FORMS_SPAM_READ_TOKEN = token;
       try {
         return await runSpamAlert({
-          now: () => at,
+          now: () => at + (elapsedMs && calls.length > 1 ? elapsedMs : 0),
           storeTimeoutMs: 20,
+          claimTimeoutMs: 200,
           storeFactory: store.storeFactory,
           sendMailImpl: async (mail, options) => { mailOptions.push(options); if (mailFails) throw new Error('graph down'); mails.push(mail); },
           fetchImpl: async (u, init) => {
@@ -182,8 +184,20 @@ for (const mode of ['hangs', 'silent', true]) {
 }
 
 test('store reads that hang do not stop the mail', async () => {
-  const h = harness({ spam: [held('a')], store: fakeStore({ readFails: 'hangs', writeFails: 'hangs' }) });
+  const h = harness({ spam: [held('a')], store: fakeStore({ readFails: 'hangs' }) });
   assert.equal((await h.run()).alerted, 1);
+});
+
+test('one slow read does not hide the others held', async () => {
+  const h = harness({ spam: [held('slow', HOUR), held('a', 2 * HOUR, { 'full-legal-name': 'Sam Waiting' })], store: fakeStore({ hangsOn: 'mailed-slow' }) });
+  assert.equal((await h.run()).alerted, 1);
+  assert.match(h.mails[0].html, /Sam Waiting/);
+});
+
+test('a slow claim still sends the failure notice', async () => {
+  const h = harness({ token: null, store: fakeStore({ claimMs: 60 }) });
+  await h.run();
+  assert.equal(h.mails.length, 1);
 });
 
 test('a store that will not open does not stop the mail', async () => {
@@ -208,7 +222,26 @@ test('a real application behind more than a page of junk is still found', async 
 test('more held than the check can read is reported to Gabriel, and what was read is still mailed', async () => {
   const h = harness({ spam: Array.from({ length: 400 }, (_, i) => held(`junk${i}`)) });
   assert.equal((await h.run()).alerted, 20);
-  assert.ok(h.mails.some((m) => /needs attention/.test(m.subject) && m.to.length === 1));
+  assert.match(h.mails[0].subject, /held as spam/, 'the applicants come first');
+  assert.match(h.mails[1].subject, /needs attention/);
+  assert.equal(h.mails[1].to.length, 1);
+});
+
+test('old junk alone does not raise the too-many notice', async () => {
+  const h = harness({ spam: Array.from({ length: 400 }, (_, i) => held(`junk${i}`, 30 * DAY)) });
+  await h.run();
+  assert.equal(h.mails.length, 0);
+});
+
+test('a run that is already slow leaves the too-many notice to the next one', async () => {
+  const store = fakeStore();
+  const spam = Array.from({ length: 400 }, (_, i) => held(`junk${i}`));
+  const slow = harness({ spam, store, elapsedMs: 15_000 });
+  await slow.run();
+  assert.equal(slow.mails.length, 1);
+  const next = harness({ spam, store });
+  await next.run();
+  assert.equal(next.mails.length, 2);
 });
 
 test('a malformed token never reaches the mail, the store or the log', async () => {

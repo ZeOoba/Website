@@ -189,7 +189,9 @@ test('a form gone from Netlify for a day loses nothing, and is mentioned once th
 });
 
 test('the token rejected for one form only is reported at once, by name', async () => {
-  const h = harness({ rejected: ['chat-lead'] });
+  const store = fakeStore();
+  await harness({ store }).run(); // listed yesterday, so it is not overdue: only the refusal can trigger the notice
+  const h = harness({ store, rejected: ['chat-lead'], at: NOW + DAY });
   await h.run();
   assert.equal(h.mails.length, 1);
   assert.match(h.mails[0].subject, /needs attention/);
@@ -240,6 +242,27 @@ for (const [name, opts, label] of [
 
 test('a form that uses up the whole API deadline can still be reported', async () => {
   const h = harness({ failing: ['chat-lead'], elapsedMs: 14_900 });
+  await h.run();
+  assert.equal(h.mails.length, 1);
+});
+
+test('the notice gives each failing form its own reason', async () => {
+  const h = harness({ failing: ['contact'], rejected: ['chat-lead'] });
+  await h.run();
+  assert.match(h.mails[0].html, /Contact[^<]*503/);
+  assert.match(h.mails[0].html, /Website chat[^<]*403/);
+});
+
+test('a failing form does not hide an unreadable progress record', async () => {
+  const h = harness({ failing: ['contact'], store: fakeStore({ badReads: ['through-chat-lead'] }), at: NOW + 2 * HOUR });
+  await h.run();
+  assert.equal(h.mails.length, 2);
+  assert.match(h.mails[0].html, /Contact/);
+  assert.match(h.mails[1].html, /storage did not answer[\s\S]*Website chat/);
+});
+
+test('a last run that starts late still sends the storage notice', async () => {
+  const h = harness({ store: fakeStore({ readFails: true }), at: NOW + 3 * HOUR + MIN });
   await h.run();
   assert.equal(h.mails.length, 1);
 });

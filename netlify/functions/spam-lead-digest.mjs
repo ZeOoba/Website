@@ -88,13 +88,13 @@ async function reportOverdue(failed, { store, at, mail }) {
   const overdue = failed.filter((f) => f.err.permanent || !(at - f.through < OVERDUE_MS));
   if (!overdue.length) return;
   const key = `failure-${new Date(at).toISOString().slice(0, 10)}`;
-  const reason = describe(overdue[0].err);
+  const problems = overdue.map((f) => `${f.label}: ${describe(f.err)}`);
   try {
-    const claim = await store.claim(key, reason);
+    const claim = await store.claim(key, problems.join(' '));
     if (!claim || !claim.modified || !claim.etag) return;
   } catch (err) { log('store unavailable; failure not mailed', String(err)); return; }
   try {
-    await mail(notice(`The spam list could not be read for: ${overdue.map((f) => f.label).join(', ')}. ${reason}`), NOTICE_MAIL_TIMEOUT_MS);
+    await mail(notice(`The spam list could not be read for:<br>${problems.join('<br>')}`), NOTICE_MAIL_TIMEOUT_MS);
   } catch (err) {
     log('failure notice not sent', String(err));
     await store.delete(key).catch((e) => log('no retry until tomorrow', String(e)));
@@ -103,7 +103,7 @@ async function reportOverdue(failed, { store, at, mail }) {
 
 // Without storage nothing can prove a notice was not already sent today, so only the morning's last run sends this one.
 async function reportStorage(labels, { at, mail }) {
-  if (new Date(at).getUTCHours() !== LAST_RUN_HOUR_UTC) return;
+  if (new Date(at).getUTCHours() < LAST_RUN_HOUR_UTC) return;
   try {
     await mail(notice(`The website's storage did not answer, so this could not tell what still has to be listed for ${labels}. If today's list already arrived, ignore this unless it comes again tomorrow.`), NOTICE_MAIL_TIMEOUT_MS);
   } catch (err) { log('storage notice not sent', String(err)); }
@@ -165,8 +165,10 @@ export async function runSpamDigest({ fetchImpl = fetch, storeFactory = getStore
   if (found.failed.length) {
     if (now() - at < NOTICE_START_LIMIT_MS) await reportOverdue(found.failed, { store, at, mail });
     else log('no time left for a failure notice; leaving it to the next run');
-  } else if (unread.length && now() - at < STORAGE_NOTICE_START_LIMIT_MS) {
-    await reportStorage(unreadLabels, { at, mail });
+  }
+  if (unread.length) {
+    if (now() - at < STORAGE_NOTICE_START_LIMIT_MS) await reportStorage(unreadLabels, { at, mail });
+    else log('no time left for a storage notice');
   }
   return { ok: found.failed.length === 0 && unread.length === 0, listed: found.groups.reduce((n, g) => n + g.total, 0) };
 }

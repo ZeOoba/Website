@@ -12,7 +12,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve-dist.mjs';
-import { stylesApplied } from './support/settled.mjs';
+import { press, stylesApplied } from './support/settled.mjs';
 
 const T = { timeout: 120_000 };
 let server;
@@ -20,7 +20,9 @@ let browser;
 
 before(async () => {
   server = await startServer({ port: 0 });
-  browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
+  // The form glides back to its top after every step, which slides the next button under the cookie banner while
+  // Playwright chases it. The page asks for the glide in script, so only this switch makes every scroll a jump.
+  browser = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined, args: ['--disable-smooth-scrolling'] });
 }, T);
 
 after(async () => {
@@ -124,7 +126,7 @@ test('a draft whose building is no longer listed cannot be sent until one is cho
     assert.equal(await page.inputValue('#business-name'), 'Test LLC');
 
     await page.selectOption('#building-unit', LISTED);
-    for (let i = 0; i < 3; i++) await page.click('#btnNext');
+    for (let i = 0; i < 3; i++) await press(page, '#btnNext');
     assert.equal(await step(page), 4, 'every other answer must still be there');
     await send(page);
     assert.equal(posts.length, 1);
@@ -190,7 +192,7 @@ test('an application left open overnight is dated the day it is sent', T, async 
 test('each missing answer is named at the field and in one announced summary', T, async () => {
   const { context, page } = await open();
   try {
-    await page.click('#btnNext');
+    await press(page, '#btnNext');
     assert.equal(await step(page), 1);
     assert.deepEqual(await errorFor(page, '#applicant-email'), { text: 'Email is required.', invalid: 'true' });
     assert.deepEqual(await errorFor(page, '#building-unit'), { text: 'Building / Unit is required.', invalid: 'true' });
@@ -203,7 +205,7 @@ test('each missing answer is named at the field and in one announced summary', T
     assert.equal(await page.evaluate(() => document.activeElement.id), 'applicant-email');
     assert.equal(await page.locator('.field-error').count(), 9, 'the Yes/No pair gets one message, not two');
 
-    await page.click('#btnNext');
+    await press(page, '#btnNext');
     assert.equal(await page.locator('.field-error').count(), 9, 'a second try must replace the messages, not stack more');
   } finally { await context.close(); }
 });
@@ -212,12 +214,12 @@ test('an answer in the wrong format says what is expected', T, async () => {
   const { context, page } = await open(draft({ __step: 2 }));
   try {
     await page.fill('#cell-phone', '555');
-    await page.click('#btnNext');
+    await press(page, '#btnNext');
     assert.match((await errorFor(page, '#cell-phone')).text, /10-digit/);
-    await page.click('#btnBack');
+    await press(page, '#btnBack');
     assert.equal((await summary(page)).text, '', 'the summary belongs to the step that was checked');
     await page.fill('#applicant-email', 'nope');
-    await page.click('#btnNext');
+    await press(page, '#btnNext');
     assert.match((await errorFor(page, '#applicant-email')).text, /valid email/i);
   } finally { await context.close(); }
 });
@@ -238,12 +240,12 @@ test('step 4 names missing documents, an oversized file and the certification', 
 test('fixing an answer clears its message and leaves the others', T, async () => {
   const { context, page } = await open();
   try {
-    await page.click('#btnNext');
+    await press(page, '#btnNext');
     assert.equal((await errorFor(page, '#applicant-email')).invalid, 'true', 'precondition');
     await page.fill('#applicant-email', 'qa@example.com');
     assert.deepEqual(await errorFor(page, '#applicant-email'), { text: '', invalid: null });
     assert.equal(await page.$eval('#applicant-email', (el) => el.classList.contains('invalid')), false);
-    await page.check('[name="working-with-broker"][value="No"]');
+    await press(page, '[name="working-with-broker"][value="No"]', 'check');
     assert.deepEqual(await errorFor(page, '[name="working-with-broker"]'), { text: '', invalid: null });
     assert.equal(await page.locator('[name="working-with-broker"].invalid').count(), 0);
     assert.equal((await errorFor(page, '#building-unit')).text, 'Building / Unit is required.');
@@ -254,11 +256,11 @@ test('fixing an answer clears its message and leaves the others', T, async () =>
 test('a message goes away with its field when the visitor hides it', T, async () => {
   const { context, page } = await open(draft({ __step: 2 }));
   try {
-    await page.check('#use-different-email');
+    await press(page, '#use-different-email', 'check');
     await page.fill('#personal-email', 'nope');
-    await page.click('#btnNext');
+    await press(page, '#btnNext');
     assert.match((await summary(page)).text, /Personal Email/, 'precondition');
-    await page.uncheck('#use-different-email');
+    await press(page, '#use-different-email', 'uncheck');
     assert.equal((await summary(page)).text, '');
   } finally { await context.close(); }
 });
@@ -266,7 +268,7 @@ test('a message goes away with its field when the visitor hides it', T, async ()
 test('a message follows the problem when one mistake becomes another', T, async () => {
   const { context, page } = await open();
   try {
-    await page.click('#btnNext');
+    await press(page, '#btnNext');
     await page.fill('#applicant-email', 'jane@');
     assert.match((await errorFor(page, '#applicant-email')).text, /valid email/i);
   } finally { await context.close(); }
@@ -292,9 +294,9 @@ test('coming back to a step does not show old messages without their summary', T
   const { context, page } = await open(draft({ __step: 2 }));
   try {
     await page.fill('#cell-phone', '555');
-    await page.click('#btnNext');
-    await page.click('#btnBack');
-    await page.click('#btnNext');
+    await press(page, '#btnNext');
+    await press(page, '#btnBack');
+    await press(page, '#btnNext');
     assert.equal(await step(page), 2);
     assert.deepEqual([(await summary(page)).text, (await errorFor(page, '#cell-phone')).text], ['', '']);
   } finally { await context.close(); }
@@ -305,7 +307,7 @@ test('labels that are questions or repeat across the form are named clearly', T,
   try {
     assert.equal((await errorFor(page, '#building-unit-other')).text, 'Property or address is required.');
     await page.fill('#building-unit-other', 'Any');
-    for (let i = 0; i < 3; i++) await page.click('#btnNext');
+    for (let i = 0; i < 3; i++) await press(page, '#btnNext');
     assert.equal(await step(page), 3);
     assert.equal((await errorFor(page, '#landlord-1-name')).text, 'Landlord 1 name is required.');
   } finally { await context.close(); }
@@ -315,7 +317,7 @@ test('the messages fit a 320px phone', T, async () => {
   const { context, page } = await open();
   try {
     await page.setViewportSize({ width: 320, height: 800 });
-    await page.click('#btnNext');
+    await press(page, '#btnNext');
     assert.ok((await summary(page)).visible, 'precondition: the messages are showing');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
   } finally { await context.close(); }

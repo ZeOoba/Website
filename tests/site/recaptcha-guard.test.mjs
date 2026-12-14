@@ -17,7 +17,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve-dist.mjs';
-import { stylesApplied, transitionsDone } from './support/settled.mjs';
+import { press, stylesApplied } from './support/settled.mjs';
 
 let server;
 let browser;
@@ -62,18 +62,6 @@ async function open(pathname, { postStatus = 200, holdPostUntil, withoutScriptJs
   await page.goto(server.url + pathname, { waitUntil: 'load' });
   await stylesApplied(page); // the phone-width tests measure layout
   return { context, page, posts };
-}
-
-// An ordinary click (never forced), made once the button is in the middle of the window and has stopped moving.
-// Playwright does not scroll a button that is on screen but behind the cookie banner; a visitor would. Scrolling
-// comes first because it starts the fade-and-slide of a form that had not been on screen yet, two frames later.
-async function press(page, selector) {
-  await page.locator(selector).evaluate((el) => new Promise((resolve) => {
-    el.scrollIntoView({ block: 'center' });
-    requestAnimationFrame(() => requestAnimationFrame(resolve));
-  }));
-  await transitionsDone(page);
-  await page.click(selector);
 }
 
 // Google's widget adds this textarea when it loads and fills it when the visitor passes.

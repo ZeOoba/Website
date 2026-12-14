@@ -80,6 +80,7 @@ const CMDS = {
   recaptcha: test('recaptcha-guard.test.mjs'),
   // recaptchaFit runs only the two quick phone-width tests (the whole file takes over a minute).
   recaptchaFit: ['--test', '--test-reporter=spec', '--test-name-pattern=fits a 320px phone', 'tests/site/recaptcha-guard.test.mjs'],
+  leaseDraft: test('lease-draft.test.mjs'),
   ownerNav: test('owner-nav.test.mjs'),
   formsGuard: ['--test', '--test-reporter=spec', 'tests/functions/forms-guard.test.js'],
   chatLead: ['--test', '--test-reporter=spec', 'tests/functions/chat-lead.test.js'],

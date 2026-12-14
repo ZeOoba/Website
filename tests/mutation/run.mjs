@@ -8,12 +8,18 @@
 // (or, for legitimate variants, to keep passing). The checkout itself is never
 // written.
 //
+// A case that names the test it expects to fail runs only the tests whose name
+// contains that text, not the whole file. Each such selection first runs on the
+// unmodified copy, where a named test must pass: a name that matches no test, or
+// a test that cannot pass on its own, fails the run instead of proving nothing.
+// The leak gate refuses to run filtered, so its cases run the whole file.
+//
 // Options:
 //   --only <regex>        run only cases whose id or description matches
 //   --require-rendered    treat skipped browser cases as a failure (CI)
 //   --keep                leave the temp copy behind for inspection
 //
-// Browser cases (`nav`) need the `playwright` package. Without it they are
+// Browser cases (BROWSER_CMDS below) need the `playwright` package. Without it they are
 // SKIPPED and counted, never passed silently. To drive an installed browser
 // with a separately installed playwright-core, set
 // MUTATION_PLAYWRIGHT_CORE=<path to its package dir> and PW_CHANNEL=msedge
@@ -78,8 +84,6 @@ const CMDS = {
   listings: test('listings-ui.test.mjs'),
   leadSource: test('lead-source.test.mjs'),
   recaptcha: test('recaptcha-guard.test.mjs'),
-  // recaptchaFit runs only the two quick phone-width tests (the whole file takes over a minute).
-  recaptchaFit: ['--test', '--test-reporter=spec', '--test-name-pattern=fits a 320px phone', 'tests/site/recaptcha-guard.test.mjs'],
   leaseDraft: test('lease-draft.test.mjs'),
   ownerNav: test('owner-nav.test.mjs'),
   formsGuard: ['--test', '--test-reporter=spec', 'tests/functions/forms-guard.test.js'],
@@ -97,11 +101,16 @@ const CMDS = {
   // probe: the build must pass AND not ship the dot-file
   buildNoDotfile: ['-e', "require('child_process').execFileSync(process.execPath,['scripts/build-dist.mjs'],{stdio:'ignore'});if(require('fs').existsSync('dist/resources/.draft-notes')){console.error('dot-file shipped');process.exit(1)}"],
 };
-const run = (cmd) => {
-  const r = spawnSync(process.execPath, CMDS[cmd], { cwd: COPY, encoding: 'utf8', timeout: 600_000, env: cmd === 'leakFast' ? { ...process.env, LEAK_GATE_FAST: '1' } : process.env });
+// The text a case wants in the failing test's name, or null when any result of the command will do.
+const wants = (c) => (c.expect === 'PASS' || c.expect === 'FAIL' ? null : c.expect);
+// What to filter the run by. leak-gate.test.mjs throws when filtered, on purpose: a filter could skip the real scan.
+const filterFor = (c) => (['leak', 'leakFast'].includes(c.run) ? null : wants(c));
+const run = (cmd, name = null) => {
+  const only = name === null ? [] : [`--test-name-pattern=${name.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}`];
+  const r = spawnSync(process.execPath, [...only, ...CMDS[cmd]], { cwd: COPY, encoding: 'utf8', timeout: 600_000, env: cmd === 'leakFast' ? { ...process.env, LEAK_GATE_FAST: '1' } : process.env });
   const out = (r.stdout || '') + (r.stderr || '') + (r.error ? `\n${r.error.message}` : '');
-  const failed = [...new Set([...out.matchAll(/^\s*✖ (.+?) \(\d/gm)].map((m) => m[1]))];
-  return { status: r.status, failed, out };
+  const names = (mark) => [...new Set([...out.matchAll(new RegExp(`^\\s*${mark} (.+?) \\(\\d.*$`, 'gm'))].filter((m) => !/# SKIP/.test(m[0])).map((m) => m[1]))];
+  return { status: r.status, failed: names('✖'), passed: names('✔'), out };
 };
 
 const tally = { killed: 0, survived: 0, passed: 0, wronglyFailed: 0, stale: 0, skipped: 0 };
@@ -113,12 +122,31 @@ for (const step of [['scripts/build-listings.mjs', '--check'], ['scripts/build-k
   const r = spawnSync(process.execPath, step, { cwd: COPY, encoding: 'utf8' });
   if (r.status !== 0) { console.log(`build step failed: ${step.join(' ')}\n${(r.stdout || '') + (r.stderr || '')}`); process.exit(1); }
 }
+const BROWSER_CMDS = ['nav', 'budget', 'listings', 'cspPages', 'recaptcha', 'leaseDraft', 'ownerNav', 'leadSource'];
+const skips = (c) => BROWSER_CMDS.includes(c.run) && !HAVE_BROWSER;
+const label = (c) => `${c.id} ${c.what}`;
+const selected = CASES.filter((c) => !ONLY || ONLY.test(label(c)));
+console.log(`${selected.length} of ${CASES.length} cases`);
 let baselineBad = 0;
 console.log('== baseline (unmodified copy)');
-for (const cmd of ['forms', 'integ', 'seo', 'csp', 'leak', 'verify', ...(HAVE_BROWSER ? ['nav', 'budget', 'listings', 'cspPages'] : [])]) {
-  const r = run(cmd);
-  console.log(`  ${cmd}: exit ${r.status}`);
-  if (r.status !== 0) { baselineBad++; console.log(r.out.slice(-2500)); }
+const baseline = new Map();
+const checked = new Set();
+for (const c of selected) {
+  // build and the two build probes report on a broken copy, so they have no green baseline.
+  if (skips(c) || c.run.startsWith('build')) continue;
+  const filter = filterFor(c);
+  const key = JSON.stringify([c.run, filter]);
+  if (!baseline.has(key)) {
+    const r = run(c.run, filter);
+    baseline.set(key, r);
+    console.log(`  ${c.run}${filter === null ? '' : ` "${filter}"`}: exit ${r.status}`);
+    if (r.status !== 0) { baselineBad++; console.log(r.out.slice(-2500)); }
+  }
+  const want = wants(c);
+  const wantKey = JSON.stringify([c.run, want]);
+  if (want === null || checked.has(wantKey)) continue;
+  checked.add(wantKey);
+  if (!baseline.get(key).passed.some((t) => t.includes(want))) { baselineBad++; console.log(`  ${c.id}: NO PASSING ${c.run} TEST IS NAMED "${want}"`); }
 }
 if (baselineBad) {
   console.log('\nFAIL: the baseline is red, so no mutation result would mean anything.');
@@ -127,10 +155,8 @@ if (baselineBad) {
 
 // --- cases ------------------------------------------------------------------------------
 console.log('== mutations');
-for (const c of CASES) {
-  const label = `${c.id} ${c.what}`;
-  if (ONLY && !ONLY.test(label)) continue;
-  if (['nav', 'budget', 'listings', 'cspPages'].includes(c.run) && !HAVE_BROWSER) { problem('skipped', `SKIPPED  ${label} (no playwright)`); continue; }
+for (const c of selected) {
+  if (skips(c)) { problem('skipped', `SKIPPED  ${label(c)} (no playwright)`); continue; }
   const saved = [];
   let r;
   try {
@@ -142,9 +168,9 @@ for (const c of CASES) {
       saved.push([p, orig]);
       writeFileSync(p, next);
     }
-    r = run(c.run);
+    r = run(c.run, filterFor(c));
   } catch (e) {
-    problem('stale', `STALE    ${label}: ${e.message}`);
+    problem('stale', `STALE    ${label(c)}: ${e.message}`);
     continue;
   } finally {
     for (const [p, orig] of saved.reverse()) orig === null ? unlinkSync(p) : writeFileSync(p, orig);
@@ -152,10 +178,10 @@ for (const c of CASES) {
   }
   const tag = `[${c.run} exit ${r.status}] failed=${JSON.stringify(r.failed)}`;
   if (c.expect === 'PASS') {
-    r.status === 0 ? (tally.passed++, console.log(`PASSED   ${label} ${tag}`)) : problem('wronglyFailed', `WRONGLY FAILED ${label} ${tag}`, r.out);
+    r.status === 0 ? (tally.passed++, console.log(`PASSED   ${label(c)} ${tag}`)) : problem('wronglyFailed', `WRONGLY FAILED ${label(c)} ${tag}`, r.out);
   } else {
     const hit = c.expect === 'FAIL' || r.failed.some((t) => t.includes(c.expect));
-    r.status !== 0 && hit ? (tally.killed++, console.log(`KILLED   ${label} ${tag}`)) : problem('survived', `SURVIVED ${label} (wanted a failure in "${c.expect}") ${tag}`, r.out);
+    r.status !== 0 && hit ? (tally.killed++, console.log(`KILLED   ${label(c)} ${tag}`)) : problem('survived', `SURVIVED ${label(c)} (wanted a failure in "${c.expect}") ${tag}`, r.out);
   }
 }
 

@@ -181,11 +181,10 @@ test('P9 /what-we-see is built from supported claims only and is linked from the
 });
 
 // W3 — case-study facts (Gabriel's rulings, 2026-10-04): 3540's ~12% is yield on total
-// cost (price + renovation), not a going-in cap. Gabriel then put Fairground's 4.5x
-// equity multiple and 63%+ IRR tiles BACK (and the "cap-rate expansion" meta wording),
-// so those are pinned as published; the chatbot may quote them like any other
-// Track Record figure.
-test('P8 3540 ~12% is labeled yield on cost; Fairground keeps its published multiple and IRR', () => {
+// cost (price + renovation), not a going-in cap. Fairground's equity multiple and IRR
+// tiles were taken down 2026-12-23, so no Track Record page publishes either metric and
+// the chat prompt no longer lists them as published.
+test('P8 3540 ~12% is labeled yield on cost; Fairground publishes no multiple or IRR', () => {
   const home = read('index.html');
   const tr = read('track-record.html');
   for (const [name, html] of [['index.html', home], ['track-record.html', tr]]) {
@@ -194,13 +193,14 @@ test('P8 3540 ~12% is labeled yield on cost; Fairground keeps its published mult
   assert.match(home, /~12%<\/span><span class="metric-tile__label">Yield on Cost</);
   assert.match(tr, /~12%<\/span>\s*<span class="metric__label">Yield on Cost</);
   const fair = tr.slice(tr.indexOf('<h3>Fairground Village Center</h3>'));
-  assert.match(fair, /4\.5×<\/span><span class="metric__label">Equity Multiple</, 'Fairground 4.5x equity multiple tile was restored at Gabriel\'s direction');
-  assert.match(fair, /63%\+<\/span><span class="metric__label">IRR</, 'Fairground 63%+ IRR tile was restored at Gabriel\'s direction');
+  assert.ok(fair.startsWith('<h3>Fairground'), 'Fairground card not found');
+  assert.doesNotMatch(tr, /metric__label">(Equity Multiple|IRR)</, 'equity multiple / IRR tiles were removed 2026-12-23');
+  assert.match(fair, /\$4\.5M<\/span><span class="metric__label">Sale Price \(2020\)</);
   // Meta says NOI growth, not "cap-rate expansion" (which reads as a value loss): Gabriel's wording.
   assert.match(tr, /proven NOI growth on generational holds/);
   assert.doesNotMatch(tr, /cap-rate expansion/i);
-  assert.match(read('netlify/edge-functions/chat.ts'), /cap rate, yield on cost, IRR, and sale-price figures/);
-  assert.match(read('scripts/meta.md'), /equity multiple, IRR, and sale-price figures/);
+  assert.match(read('netlify/edge-functions/chat.ts'), /cap rate, yield on cost, and sale-price figures/);
+  assert.match(read('scripts/meta.md'), /occupancy, and sale-price figures/);
 });
 
 // ── 2026-10-05 follow-ups (Gabriel's decisions) ─────────────────────────────

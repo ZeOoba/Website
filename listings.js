@@ -14,31 +14,6 @@
   // ── Property Data (current availabilities only) ──────────────────────────────
   var LISTINGS = [
     {
-      "id": 2,
-      "name": "384-398 Morrison Rd",
-      "city": "Columbus",
-      "state": "OH",
-      "market": "Columbus",
-      "category": "Flex",
-      "lat": 39.98527,
-      "lng": -82.85498,
-      "img": "/images/17-warehouse-columbus-external.jpg",
-      "imgW": 700,
-      "slug": "384-398-morrison-rd",
-      "desc": "Flex/warehouse complex on Morrison Rd, Columbus, OH.",
-      "loopnetId": "41318384",
-      "units": [
-        {
-          "suite": "386",
-          "sf": 1800,
-          "sfLabel": "1,800 SF",
-          "rate": "$9.00",
-          "rateType": "NNN",
-          "use": "Industrial"
-        }
-      ]
-    },
-    {
       "id": 3,
       "name": "2000-2002 Zettler Rd",
       "city": "Columbus",
@@ -57,14 +32,6 @@
           "suite": "2000",
           "sf": 4960,
           "sfLabel": "4,960 SF",
-          "rate": "$8.00",
-          "rateType": "NNN",
-          "use": "Industrial"
-        },
-        {
-          "suite": "2002",
-          "sf": 6200,
-          "sfLabel": "6,200 SF",
           "rate": "$8.00",
           "rateType": "NNN",
           "use": "Industrial"
@@ -88,80 +55,12 @@
       "loopnetId": "33776831",
       "units": [
         {
-          "suite": "C5-6",
-          "sf": 1200,
-          "sfMax": 2400,
-          "sfLabel": "1,200\u20132,400 SF",
-          "rate": "$10.99",
-          "rateType": "+UTIL",
-          "use": "Industrial"
-        },
-        {
           "suite": "B15",
           "sf": 1200,
           "sfLabel": "1,200 SF",
           "rate": "$10.99",
           "rateType": "+UTIL",
           "use": "Flex"
-        }
-      ]
-    },
-    {
-      "id": 5,
-      "name": "2800-2826 Banwick Rd",
-      "city": "Columbus",
-      "state": "OH",
-      "market": "Columbus",
-      "category": "Flex",
-      "lat": 39.92593,
-      "lng": -82.92199,
-      "img": "/images/01-2800-2826-banwick-exterior.jpg",
-      "imgW": 800,
-      "slug": "2800-2826-banwick-rd",
-      "desc": "Shallow-bay flex industrial in Columbus, OH near I-270.",
-      "loopnetId": "39958427",
-      "units": [
-        {
-          "suite": "2808",
-          "sf": 1500,
-          "sfLabel": "1,500 SF",
-          "rate": "$13.20",
-          "rateType": "MG",
-          "use": "Flex"
-        },
-        {
-          "suite": "2802",
-          "sf": 1500,
-          "sfLabel": "1,500 SF",
-          "rate": "$13.20",
-          "rateType": "MG",
-          "use": "Flex"
-        }
-      ]
-    },
-    {
-      "id": 6,
-      "name": "9620 E State Route 350",
-      "city": "Raytown",
-      "state": "MO",
-      "market": "Kansas City",
-      "category": "Retail",
-      "lat": 38.99217,
-      "lng": -94.46813,
-      "img": "/images/05-exterior-front.jpg",
-      "imgW": 485,
-      "slug": "9620-state-route-350",
-      "desc": "Flex industrial in the Raytown submarket of Kansas City, MO.",
-      "loopnetId": "33608684",
-      "units": [
-        {
-          "suite": "107-108",
-          "sf": 2872,
-          "sfMax": 5745,
-          "sfLabel": "2,872\u20135,745 SF",
-          "rate": "$9.99",
-          "rateType": "+UTIL",
-          "use": "Retail"
         }
       ]
     },

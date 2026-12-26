@@ -65,6 +65,31 @@
       ]
     },
     {
+      "id": 5,
+      "name": "2800-2826 Banwick Rd",
+      "city": "Columbus",
+      "state": "OH",
+      "market": "Columbus",
+      "category": "Flex",
+      "lat": 39.92593,
+      "lng": -82.92199,
+      "img": "/images/01-2800-2826-banwick-exterior.jpg",
+      "imgW": 800,
+      "slug": "2800-2826-banwick-rd",
+      "desc": "Shallow-bay flex industrial in Columbus, OH near I-270.",
+      "loopnetId": "39958427",
+      "units": [
+        {
+          "suite": "2808",
+          "sf": 1500,
+          "sfLabel": "1,500 SF",
+          "rate": "$13.20",
+          "rateType": "MG",
+          "use": "Flex"
+        }
+      ]
+    },
+    {
       "id": 7,
       "name": "1100 Rarig Ave",
       "city": "Columbus",

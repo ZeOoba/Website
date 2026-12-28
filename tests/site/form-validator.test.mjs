@@ -272,7 +272,7 @@ function uploadFields(file, formId) {
 
 function applicationUploads() {
   const fields = uploadFields('tenant-application.html', 'applicationForm');
-  for (const f of fields) assert.equal(f.attrs.accept, '.pdf,.jpg,.jpeg,.png', `${f.attrs.id} accept list changed; update this test`);
+  for (const f of fields) assert.equal(f.attrs.accept, '.pdf,.jpg,.jpeg,.jfif,.png', `${f.attrs.id} accept list changed; update this test`);
   return fields;
 }
 
@@ -280,6 +280,7 @@ test('lease application accepts every upload type its accept attribute allows', 
   const cases = [
     ['licence.jpg', 'image/jpeg'],
     ['licence.jpeg', 'image/jpeg'],
+    ['licence.jfif', 'image/jpeg'],
     ['licence.png', 'image/png'],
     ['licence.pdf', 'application/pdf'],
     ['SCAN.JPG', ''], // extension match is case-insensitive and needs no browser-reported MIME type
@@ -301,7 +302,7 @@ test('lease application rejects an upload outside its accept list, naming the ac
 
   assert.equal(form.submit(), true, 'a .docx upload was not blocked');
   assert.equal(licence.getAttribute('aria-invalid'), 'true');
-  assert.equal(errorFor(form, licence).textContent, 'Accepted formats: PDF, JPG, JPEG, PNG.');
+  assert.equal(errorFor(form, licence).textContent, 'Accepted formats: PDF, JPG, JPEG, JFIF, PNG.');
 });
 
 test('accept tokens match by extension, exact MIME type, or MIME wildcard', () => {

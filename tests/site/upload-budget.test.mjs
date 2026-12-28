@@ -24,6 +24,7 @@
 
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve-dist.mjs';
 
@@ -45,12 +46,21 @@ after(async () => {
 
 // Open the application, fill everything, continue to step 4, and leave out the
 // three uploads. Returns the page plus the list of POSTs the form attempted.
-async function openStep4() {
+// `asDeployed` serves the page as Netlify does: with data-netlify stripped from the
+// form, so script.js's validator never attaches and only application-script.js is left.
+async function openStep4({ asDeployed = false } = {}) {
   const context = await browser.newContext();
   const page = await context.newPage();
   const posts = [];
-  await page.route('**/*', (route) => {
+  await page.route('**/*', async (route) => {
     const req = route.request();
+    if (asDeployed && req.method() === 'GET' && req.url().endsWith('/tenant-application.html')) {
+      const response = await route.fetch();
+      const html = await response.text();
+      const stripped = html.replace(/(<form\b[^>]*?) data-netlify="true"/g, '$1');
+      assert.notEqual(stripped, html, 'the page no longer carries data-netlify="true"; update this harness');
+      return route.fulfill({ response, body: stripped });
+    }
     if (req.method() === 'POST') {
       posts.push(req.url());
       return route.fulfill({ status: 200, contentType: 'text/html', body: '<title>received</title>' });
@@ -140,4 +150,48 @@ test('fixing the file clears the block: replacing the oversized scan lets the ap
   await submit(page);
   assert.equal(posts.length, 1, 'the block did not lift after the applicant replaced the file');
   await context.close();
+});
+
+/* ---------- File types, on the page as deployed ----------
+   tenant-application-processor.js refuses any other type after the form has already
+   told the applicant it was received, so the page itself has to stop it. */
+
+test('as deployed: an unsupported file type is blocked, explained, and lifts once replaced', async () => {
+  const { page, posts, context } = await openStep4({ asDeployed: true });
+  assert.equal(await page.locator('form[data-netlify="true"]#applicationForm').count(), 0);
+  await attach(page, { credit: pdf('credit.pdf', 1 * MB), license: { name: 'license.heic', mimeType: 'image/heic', buffer: Buffer.alloc(1024) }, articles: pdf('articles.pdf', 1 * MB) });
+  await submit(page);
+  assert.equal(posts.length, 0, 'an unsupported file type was submitted: the processor would reject the whole application');
+  const state = await page.evaluate(() => {
+    const input = document.getElementById('upload-drivers-license');
+    return { hint: input.parentElement.querySelector('.file-upload-hint').textContent, error: document.getElementById(input.getAttribute('aria-describedby'))?.textContent };
+  });
+  assert.match(state.hint, /license\.heic.*PDF, JPG, or PNG/);
+  assert.equal(state.error, "Attach your Driver's License as a PDF, JPG, or PNG.");
+  await page.setInputFiles('#upload-drivers-license', pdf('license.pdf', 1 * MB));
+  await submit(page);
+  assert.equal(posts.length, 1, 'the block did not lift after the applicant replaced the file');
+  await context.close();
+});
+
+test('as deployed: every type the processor accepts can be sent, .jfif included', async () => {
+  const image = (name, mimeType) => ({ name, mimeType, buffer: Buffer.alloc(1024) });
+  for (const files of [
+    { credit: image('credit report.jfif', 'image/jpeg'), license: image('LICENSE.JFIF', ''), articles: image('articles.jfif', 'image/jpeg') },
+    { credit: image('credit.jpg', 'image/jpeg'), license: image('license.jpeg', 'image/jpeg'), articles: image('ARTICLES.PNG', 'image/png') },
+  ]) {
+    const { page, posts, context } = await openStep4({ asDeployed: true });
+    await attach(page, files);
+    await submit(page);
+    assert.equal(posts.length, 1, `blocked: ${JSON.stringify(await invalidFields(page))}`);
+    await context.close();
+  }
+});
+
+test('the page accepts exactly the types the processor accepts', () => {
+  const root = new URL('../../', import.meta.url);
+  const allowed = readFileSync(new URL('netlify/functions/tenant-application-processor.js', root), 'utf8').match(/ALLOWED_EXTS = \[([^\]]*)\]/)[1].match(/\w+/g);
+  const accepts = [...readFileSync(new URL('tenant-application.html', root), 'utf8').matchAll(/<input type="file"[^>]*accept="([^"]*)"/g)].map((m) => m[1]);
+  assert.equal(accepts.length, 3);
+  for (const accept of accepts) assert.deepEqual(accept.split(',').sort(), allowed.map((e) => `.${e}`).sort());
 });

@@ -103,15 +103,27 @@
     });
   }
 
-  /* ---------- File-size preflight (DOM wiring) ----------
+  /* ---------- File type and size preflight (DOM wiring) ----------
      FILE_FIELD_BUDGETS / AGGREGATE_BUDGET_BYTES / sumSelectedBytes are defined
      at the top of this IIFE (see the rationale there). This block wires the
-     per-field + aggregate check to the file inputs' change events. */
+     type, per-field and aggregate checks to the file inputs' change events.
+
+     The type check has to live here: accept only filters the file picker, and
+     script.js's check attaches to form[data-netlify="true"], an attribute Netlify
+     strips from the deployed page. The server rejects any other type after the
+     applicant has already been told the application was received. */
   function fmtMB(bytes) { return (bytes / 1048576).toFixed(1) + ' MB'; }
 
   var fileInputs = Array.prototype.slice.call(form.querySelectorAll('input[type="file"]'));
 
-  function revalidateFileBudgets() {
+  var WRONG_TYPE = 'File type not accepted.'; // errorText() tells it from the size limits by this
+
+  function isAcceptedType(input, file) {
+    var name = file.name.toLowerCase();
+    return input.accept.toLowerCase().split(',').some(function (ext) { return name.endsWith(ext.trim()); });
+  }
+
+  function revalidateFiles() {
     var aggregate = sumSelectedBytes(fileInputs);
     var overAggregate = aggregate > AGGREGATE_BUDGET_BYTES;
     fileInputs.forEach(function (input) {
@@ -119,7 +131,11 @@
       var perFieldCap = FILE_FIELD_BUDGETS[input.name] || AGGREGATE_BUDGET_BYTES;
       var f = input.files && input.files[0];
       if (!f) { input.setCustomValidity(''); return; }
-      if (f.size > perFieldCap) {
+      if (!isAcceptedType(input, f)) {
+        if (hint) { hint.textContent = '✗ ' + f.name + ' is not a file type we can accept. Please attach a PDF, JPG, or PNG.'; hint.style.color = '#B0432F'; }
+        input.classList.add('invalid');
+        input.setCustomValidity(WRONG_TYPE);
+      } else if (f.size > perFieldCap) {
         if (hint) { hint.textContent = '✗ ' + f.name + ' is ' + fmtMB(f.size) + ' — too large (' + fmtMB(perFieldCap) + ' max for this field). Please compress or re-scan.'; hint.style.color = '#B0432F'; }
         input.classList.add('invalid');
         input.setCustomValidity('File exceeds the per-field limit.');
@@ -136,7 +152,7 @@
   }
 
   fileInputs.forEach(function (input) {
-    input.addEventListener('change', revalidateFileBudgets);
+    input.addEventListener('change', revalidateFiles);
   });
 
   /* ---------- Phone input mask (cell + landlord refs) ---------- */
@@ -165,7 +181,10 @@
 
   function errorText(f){
     var v = f.validity;
-    if(v.customError) return 'Choose a smaller file for ' + fieldLabel(f) + '.'; // only the upload limits set one
+    if(v.customError){ // only the upload checks set one
+      if(f.validationMessage === WRONG_TYPE) return 'Attach your ' + fieldLabel(f) + ' as a PDF, JPG, or PNG.';
+      return 'Choose a smaller file for ' + fieldLabel(f) + '.';
+    }
     if(v.valueMissing){
       if(f.type === 'radio') return 'Choose Yes or No.';
       if(f.type === 'checkbox') return 'Tick this box to continue.';

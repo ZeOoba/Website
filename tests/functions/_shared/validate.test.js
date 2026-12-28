@@ -55,6 +55,18 @@ test('isAllowedUpload accepts a real PDF with a pdf extension', () => {
   assert.equal(isAllowedUpload('report.pdf', pdfBytes, ['pdf', 'jpg', 'png']), true);
 });
 
+test('isAllowedUpload treats .jfif as a JPEG, and still checks the bytes', () => {
+  const allowed = ['pdf', 'jpg', 'jpeg', 'jfif', 'png'];
+  const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const exeBytes = Buffer.from([0x4d, 0x5a, 0x90, 0x00]);
+  assert.equal(isAllowedUpload('scan.jfif', jpegBytes, allowed), true);
+  assert.equal(isAllowedUpload('SCAN.JFIF', jpegBytes, allowed), true);
+  assert.equal(isAllowedUpload('scan.jfif', pngBytes, allowed), false);
+  assert.equal(isAllowedUpload('scan.jfif', exeBytes, allowed), false);
+  assert.equal(isAllowedUpload('scan.jfif', jpegBytes, ['pdf', 'jpg', 'jpeg', 'png']), false, 'only where the caller allows it');
+});
+
 test('isAllowedUpload accepts a zip-based Office doc when xlsx/docx are allowed', () => {
   const zipBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
   assert.equal(isAllowedUpload('rentroll.xlsx', zipBytes, ['pdf', 'xlsx', 'xls', 'doc', 'docx']), true);

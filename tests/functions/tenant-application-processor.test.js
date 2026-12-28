@@ -102,6 +102,33 @@ test('processes a valid commercial-lease-application submission end-to-end', () 
   assert.ok(calls.some((u) => u.includes('sendMail')), 'must send the notification email');
 }));
 
+test('files and emails an application whose documents are .jfif (JPEG) images, saving them as .jpg', () => withEnv(FILE_ALLOWLIST_ENV, async () => {
+  const upload = (name) => ({ filename: name, type: 'file', size: 111, url: `https://oxfordra.net/uploads/${encodeURIComponent(name)}` });
+  const data = {
+    'full-legal-name': 'Jane Doe',
+    'upload-credit-report': upload('credit report.jfif'), 'upload-drivers-license': upload('license.jfif'), 'upload-articles': upload('articles.jfif'),
+  };
+  const rawBody = JSON.stringify({ form_name: 'commercial-lease-application', id: 'sub-jfif', data });
+  const event = { headers: { 'x-webhook-signature': signBody(rawBody, 'shh') }, body: rawBody };
+  const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+  const calls = [];
+  const fetchImpl = async (url, opts = {}) => {
+    calls.push(url);
+    if (url.startsWith('https://oxfordra.net/uploads/')) return { ok: true, status: 200, arrayBuffer: async () => jpegBytes };
+    if (url.includes('login.microsoftonline.com')) return { ok: true, status: 200, json: async () => ({ access_token: 'tok', expires_in: 3600 }) };
+    if (url.includes('/root:/') && !url.includes(':/content') && !url.includes('children')) return { ok: false, status: 404 };
+    if (url.endsWith(':/children') || (opts.method === 'POST' && url.includes('root/children'))) return { ok: true, status: 201, json: async () => ({ id: 'folder' }) };
+    if (url.endsWith(':/content')) return { ok: true, status: 200, json: async () => ({ webUrl: 'https://contoso.sharepoint.com/x/f.jpg', id: 'i' }) };
+    if (url.includes('sendMail')) return { ok: true, status: 202 };
+    if (/^https:\/\/oxfordra\.net\/?$/.test(url)) return { ok: true, status: 200 }; // the pipeline-failures row, when it rejects
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+  const res = await handler(event, { fetchImpl });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(calls.filter((u) => u.endsWith('.jpg:/content')).length, 3, 'all three documents are filed as .jpg');
+  assert.ok(calls.some((u) => u.includes('sendMail')), 'must send the notification email');
+}));
+
 test('rejects an upload whose bytes do not match its declared extension', () => withEnv(FILE_ALLOWLIST_ENV, async () => {
   const data = {
     'full-legal-name': 'Jane Doe',

@@ -164,19 +164,9 @@
       "loopnetId": "5166229",
       "units": [
         {
-          "suite": "402",
-          "sf": 1500,
-          "sfMax": 3000,
-          "sfLabel": "1,500\u20133,000 SF",
-          "rate": "$15.20",
-          "rateType": "MG",
-          "use": "Industrial"
-        },
-        {
           "suite": "202",
           "sf": 1500,
-          "sfMax": 3000,
-          "sfLabel": "1,500\u20133,000 SF",
+          "sfLabel": "1,500 SF",
           "rate": "$15.20",
           "rateType": "MG",
           "use": "Flex"

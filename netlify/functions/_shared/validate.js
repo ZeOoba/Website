@@ -29,11 +29,12 @@ function extFromFilename(filename) {
 }
 
 // Canonicalize extensions that name the same format so a real file is accepted
-// whichever spelling it carries. JPEG has two equally-valid extensions (.jpg /
-// .jpeg — many phones/apps save as .jpeg); sniffFileType only ever emits 'jpg'
-// for the shared magic-byte signature, so 'jpeg' would otherwise never match.
+// whichever spelling it carries. JPEG has several (.jpg / .jpeg — many phones/apps
+// save as .jpeg — and .jfif, the JPEG File Interchange Format); sniffFileType
+// only ever emits 'jpg' for the shared magic-byte signature, so the others would
+// otherwise never match.
 function canonicalExt(ext) {
-  return ext === 'jpeg' ? 'jpg' : ext;
+  return ext === 'jpeg' || ext === 'jfif' ? 'jpg' : ext;
 }
 
 function isAllowedUpload(filename, buffer, allowedExts) {

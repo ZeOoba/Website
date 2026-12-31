@@ -8,7 +8,7 @@ const { forwardToNetlifyForm } = require('./_shared/netlify-forms.js');
 
 const WATCHED_FORM = 'commercial-lease-application';
 const FILE_FIELDS = ['upload-credit-report', 'upload-drivers-license', 'upload-articles'];
-const ALLOWED_EXTS = ['pdf', 'jpg', 'jpeg', 'png'];
+const ALLOWED_EXTS = ['pdf', 'jpg', 'jpeg', 'jfif', 'png']; // same list as the accept attributes in tenant-application.html
 
 function slugifyName(name) {
   return String(name || 'applicant').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'applicant';

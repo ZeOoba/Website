@@ -170,6 +170,7 @@ export const CASES = [
   // --- upload budgets (rendered, tests/site/upload-budget.test.mjs) -----------------
   { id: 'UB1', what: 'rendered: application-script.js stops flagging an over-cap file (only script.js\'s 10 MB check is left)', edits: [['dist/application-script.js', sub("input.setCustomValidity('File exceeds the per-field limit.');", '')]], run: 'budget', expect: 'over its 1.5 MB cap' },
   { id: 'UB2', what: "rendered: driver's-licence cap raised past script.js's 10 MB cap", edits: [['dist/application-script.js', sub("'upload-drivers-license': 1.5 * 1024 * 1024", "'upload-drivers-license': 100 * 1024 * 1024")]], run: 'budget', expect: 'over its 1.5 MB cap' },
+  { id: 'UB4', what: 'rendered: application-script.js stops checking the file type (script.js\'s check is off on the deployed page)', edits: [['dist/application-script.js', sub('if (!isAcceptedType(input, f)) {', 'if (false) {')]], run: 'budget', expect: 'an unsupported file type is blocked' },
   { id: 'UB3', what: 'rendered: the submit handler no longer runs validateStep', edits: [['dist/application-script.js', sub('if(!validateStep(TOTAL_STEPS)){ e.preventDefault(); return; }', '')]], run: 'budget', expect: 'over its 1.5 MB cap' },
 
   // --- Available Space UI (rendered, tests/site/listings-ui.test.mjs) -----------------

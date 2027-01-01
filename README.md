@@ -288,7 +288,7 @@ The output is committed, so a PR diff shows exactly what will ship. Both generat
 Supporting tools:
 
 - `scripts/geocode-listing.mjs`: US Census geocoder lookup for a new listing. Confirm the pin against parcel or aerial data.
-- `scripts/sync-listings.mjs`: reconciles two agreeing LoopNet reads, supplied as JSON by an external scheduled task, against `data/listings.json`. The outcome is noop, apply or alert (fail closed). Changes reach the site only when the resulting PR merges.
+- `scripts/sync-listings.mjs`: reconciles two agreeing LoopNet reads, supplied as JSON by an external scheduled task, against `data/listings.json`. The outcome is noop, apply or alert (fail closed). It alerts instead of applying when LoopNet shows a suite we took off the site, groups space differently from the site, or differs on a suite with a 3D tour. When you take a suite off the site, add it to `RETIRED` in that script. Changes reach the site only when the resulting PR merges.
 - Listing inquiry links keep a `mailto:` fallback. With JS they open a form that posts the `listing-inquiry` Netlify form, whose fields are declared in the hidden form in `available-space.html`. Change both together.
 
 ## Functions and edge functions

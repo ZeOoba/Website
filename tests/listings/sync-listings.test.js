@@ -179,3 +179,16 @@ test('rate type: carried forward per unit, else the property-uniform type; mixed
   assert.strictEqual(r2.next[5].units.length, 2);
   assert.ok(r2.needsInput.some((x) => /112/.test(x) && /rate type/.test(x)));
 });
+
+test('3D tour link and availability date survive the sync', async () => {
+  const { planSync } = await load();
+  const cur = clone(DATA);
+  Object.assign(cur[0].units[0], { avail: 'Available January 2027', tour: 'zettler-2016' });
+  assert.strictEqual(planSync(cur, { reads: [mirror(), mirror()] }).action, 'noop');
+  const s = mirror();
+  s[0].units[0].rate = 12.5;
+  const u = planSync(cur, { reads: [s, clone(s)] }).next[0].units[0];
+  assert.strictEqual(u.rate, '$12.50');
+  assert.strictEqual(u.tour, 'zettler-2016');
+  assert.strictEqual(u.avail, 'Available January 2027');
+});

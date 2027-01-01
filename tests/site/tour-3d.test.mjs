@@ -161,12 +161,19 @@ test('the 3D tours and the listings page give the same size, rent, rent type and
     const rents = [`${u.rate}/SF per year, ${u.rateType}`, `${monthly} a month`];
     assert.equal(field('sf'), u.sf, `${u.tour}: size in tour.js`);
     assert.equal(field('avail'), u.avail, `${u.tour}: availability in tour.js`);
+    // "ak" colors the badge and drives the "available now" filter.
+    const key = u.avail === 'Available now' ? 'now' : /^Available /.test(u.avail) ? 'soon' : 'tbd';
+    assert.equal(field('ak'), key, `${u.tour}: availability key in tour.js`);
     assert.ok(rents.includes(field('price')), `${u.tour}: rent in tour.js is "${field('price')}", listings.json gives ${rents.join(' or ')}`);
     // A monthly rent states its type beside it. Two suites leave that blank; none may contradict the listing.
     const type = { MG: 'Modified gross', '+UTIL': 'Plus utilities. No triple-net fees' }[u.rateType];
     if (field('price') === rents[1]) assert.ok(['', type].includes(field('priceSub')), `${u.tour}: tour.js says "${field('priceSub')}", listings.json says ${u.rateType}`);
     const sub = /^About (\$[\d,]+) a month/.exec(field('priceSub') || '');
     if (sub) assert.equal(sub[1], monthly, `${u.tour}: monthly rent in tour.js`);
+    const total = /With NNN estimated at \$([\d.]+)\/SF, about (\$[\d,]+) a month in total/.exec(field('priceSub') || '');
+    if (total) assert.equal(total[2], money((u.sf * (Number(u.rate.slice(1)) + Number(total[1]))) / 12), `${u.tour}: monthly total in tour.js`);
+    const size = (n) => n.toLocaleString('en-US');
+    assert.equal(u.sfLabel, `${size(u.sf)}${u.sfMax ? `\u2013${size(u.sfMax)}` : ''} SF`, `${u.tour}: size label in listings.json`);
     assert.ok(text.startsWith(`: ${u.sfLabel}, ${field('price')}. ${u.avail}.`), `${u.tour}: index.html says "${text}"`);
   }
 });

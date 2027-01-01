@@ -143,3 +143,30 @@ test('the 3D tours and the listings page offer the same suites', () => {
   assert.ok(units.length > 0);
   assert.deepEqual(units, listed);
 });
+
+test('the 3D tours and the listings page give the same size, rent, rent type and availability', () => {
+  // The tours page holds its own copy of these. A change to data/listings.json has to be made here too.
+  const root = new URL('../../', import.meta.url);
+  const js = readFileSync(new URL('3d-tours/tour.js', root), 'utf8');
+  const html = readFileSync(new URL('3d-tours/index.html', root), 'utf8');
+  const units = new Map(js.slice(0, js.indexOf(',LEASED=')).split(/(?="slug": ")/).slice(1)
+    .map((part) => [/^"slug": "([^"]+)"/.exec(part)[1], part]));
+  const listed = JSON.parse(readFileSync(new URL('data/listings.json', root), 'utf8')).flatMap((p) => p.units).filter((u) => u.tour);
+  assert.ok(listed.length > 0);
+  const money = (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+  for (const u of listed) {
+    const field = (k) => JSON.parse((new RegExp(`"${k}": ("(?:[^"\\\\]|\\\\.)*"|[\\d.]+)`).exec(units.get(u.tour)) || [])[1] ?? 'null');
+    const text = (new RegExp(`<a href="#/${u.tour}">[^<]*</a>([^<]*)`).exec(html) || [])[1] || '';
+    const monthly = money((u.sf * Number(u.rate.slice(1))) / 12);
+    const rents = [`${u.rate}/SF per year, ${u.rateType}`, `${monthly} a month`];
+    assert.equal(field('sf'), u.sf, `${u.tour}: size in tour.js`);
+    assert.equal(field('avail'), u.avail, `${u.tour}: availability in tour.js`);
+    assert.ok(rents.includes(field('price')), `${u.tour}: rent in tour.js is "${field('price')}", listings.json gives ${rents.join(' or ')}`);
+    // A monthly rent states its type beside it. Two suites leave that blank; none may contradict the listing.
+    const type = { MG: 'Modified gross', '+UTIL': 'Plus utilities. No triple-net fees' }[u.rateType];
+    if (field('price') === rents[1]) assert.ok(['', type].includes(field('priceSub')), `${u.tour}: tour.js says "${field('priceSub')}", listings.json says ${u.rateType}`);
+    const sub = /^About (\$[\d,]+) a month/.exec(field('priceSub') || '');
+    if (sub) assert.equal(sub[1], monthly, `${u.tour}: monthly rent in tour.js`);
+    assert.ok(text.startsWith(`: ${u.sfLabel}, ${field('price')}. ${u.avail}.`), `${u.tour}: index.html says "${text}"`);
+  }
+});

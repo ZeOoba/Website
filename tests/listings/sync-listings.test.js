@@ -281,7 +281,7 @@ test('a whole building, a street number in the name, or a short or reversed rang
 test('a shortened number that cannot be read cleanly alerts instead of being guessed', async () => {
   const cur = noTours();
   const names = [['Route 350', '9620-107'], ['Route 350', '9620-105'], ['Information', '29000-402'], ['Northwood', '2203-5'], ['Route 350', '106/7'], ['Route 350', '106 & 08'],
-    ['Route 350', '106, 7, 8'], ['Route 350', '104/5'], ['Banwick', '2806/08'], ['Banwick', '2801/2'], ['Information', '401/2'], ['Route 350', '106-07-08'], ['Route 350', '106-109-10']];
+    ['Route 350', '106, 7, 8'], ['Route 350', '104/5'], ['Banwick', '2806/08'], ['Banwick', '2801/2'], ['Information', '401/2'], ['Route 350', '106-07-08'], ['Route 350', '106-109-10'], ['Route 350', '106-109-110'], ['Northwood', 'C4-C7-C9']];
   for (const [address, name] of names) assertAlert(await plan((at) => at(address).units.push(extra(name)), cur), /cannot tell which suite|taken off the site/, cur);
   assertAlert(await plan((at) => { at('Information').units[0].suite = '29000-202'; }, cur), /Suite 29000-202 overlaps Suite 202/, cur);
   assertAlert(await plan((at) => { at('Route 350').units[0].suite = '9620-105'; at('Route 350').units.push(extra('106')); }, cur), /cannot tell which suite/, cur);
@@ -391,6 +391,7 @@ test('one guard holds the whole run back and says what else it held', async () =
   }, cur);
   assertAlert(r, /also held back.*Red Branch/, cur);
   assert.match(r.needsInput.join(), /55 New Plant Ct/);
+  assert.match(r.reasons.join('\n'), /also needs your input.*55 New Plant Ct/, 'the alert email carries only the reasons');
 });
 
 test('the replay from the review: LoopNet as it stood in November 2026 changes nothing', async () => {
@@ -409,5 +410,8 @@ test('the replay from the review: LoopNet as it stood in November 2026 changes n
     const r = planSync(cur, { reads: [read, clone(read)] });
     assertAlert(r, /taken off the site/, cur);
     for (const s of ['386', 'C5-6', '2802', '107-108', '402']) assert.ok(r.reasons.some((x) => x.includes(`Suite ${s} `)), s);
+    // A suite named as a problem is not also offered as a change or as a property to add.
+    assert.ok(!r.reasons.some((x) => /new unit|needs your input/.test(x)), r.reasons.join('\n'));
+    assert.deepStrictEqual(r.needsInput, []);
   }
 });

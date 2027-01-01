@@ -131,6 +131,8 @@ export function suiteSpaces(name) {
       if (end < a.n && b.digits.length < a.digits.length) return []; // "9620-107": a street number, not a range
       for (let n = lo; n <= hi; n++) spaces.add(a.pre + n);
       spaces.add(a.pre + b.n); // "29000-402" may also be suite 402 at number 29000
+    } else if (parts.length > 2 && parts.some((x) => !x.letter)) {
+      return []; // "106-109-110": a range, a list or both
     } else {
       for (const x of parts) spaces.add(x.letter || x.pre + x.n + x.post);
     }
@@ -152,8 +154,8 @@ function overlaps(a, b) {
   }));
 }
 
-// Reasons a LoopNet property must not be applied over what the site lists there.
-function suiteConflicts(hit, listed) {
+// Reasons a LoopNet property must not be applied over what the site lists there. Adds the LoopNet units at fault to `flagged`.
+function suiteConflicts(hit, listed, flagged) {
   const out = [];
   const who = hit.address;
   const keys = new Set(listed.map((u) => suiteKey(u.suite)));
@@ -167,6 +169,7 @@ function suiteConflicts(hit, listed) {
       if (ku === kv || overlaps(u.suite, v.suite)) out.push(`${who}: Suite ${u.suite} and Suite ${v.suite} on LoopNet cover the same space`);
     }
     if (keys.has(suiteKey(u.suite))) return;
+    const before = out.length;
     if (gone.some((g) => overlaps(u.suite, g))) {
       out.push(`${who}: Suite ${u.suite} was taken off the site but is on LoopNet - take it off LoopNet, or add it back to data/listings.json by hand if it is available again`);
     }
@@ -177,6 +180,7 @@ function suiteConflicts(hit, listed) {
     for (const c of listed) {
       if (overlaps(u.suite, c.suite)) out.push(`${who}: Suite ${u.suite} overlaps Suite ${c.suite} on the site - listing both would count the space twice`);
     }
+    if (out.length > before) flagged.add(u);
   });
   return out;
 }
@@ -251,6 +255,7 @@ export function planSync(current, scraped) {
   }
 
   const conflicts = []; // anything here turns the whole run into an alert
+  const flagged = new Set(); // LoopNet units a conflict already names
   const currentUnits = current.reduce((n, p) => n + p.units.length, 0);
   const byKey = indexRead(dashboard);
   const matchedUnits = current.reduce((n, p) => {
@@ -271,7 +276,7 @@ export function planSync(current, scraped) {
     if (!hit) { result.changes.push(`removed property: ${p.name} (no longer on LoopNet)`); continue; }
     claimed.add(hit);
     const np = clone(p);
-    conflicts.push(...suiteConflicts(hit, p.units));
+    conflicts.push(...suiteConflicts(hit, p.units, flagged));
     const old = new Map(p.units.map((u) => [suiteKey(u.suite), u]));
     const types = [...new Set(p.units.map((u) => u.rateType))];
     const propertyRateType = types.length === 1 ? types[0] : undefined;
@@ -279,6 +284,7 @@ export function planSync(current, scraped) {
       const prev = old.get(suiteKey(u.suite));
       const rateType = u.rateType || (prev && prev.rateType) || propertyRateType;
       if (!rateType) {
+        if (flagged.has(u)) return null;
         result.needsInput.push(`new unit with no rate type on LoopNet: ${p.name} Suite ${u.suite} - ${sfLabel(u)} @ ${money(u.rate)} - add it to data/listings.json by hand`);
         return null;
       }
@@ -287,6 +293,7 @@ export function planSync(current, scraped) {
       Object.assign(nu, { sfLabel: sfLabel(u), rate: money(u.rate), rateType, use: u.use || (prev ? prev.use : p.category) });
       // Site-only fields LoopNet does not carry: keep them through the weekly sync.
       for (const k of ['avail', 'tour', 'agent', 'agentRole']) if (prev && prev[k] !== undefined) nu[k] = prev[k];
+      if (flagged.has(u)) return nu;
       if (!prev) result.changes.push(`new unit: ${p.name} Suite ${nu.suite} - ${nu.sfLabel} @ ${nu.rate} ${nu.rateType}`);
       else if (JSON.stringify(prev) !== JSON.stringify(nu)) {
         if (prev.tour) conflicts.push(tourHold(p, prev, `LoopNet differs (site ${prev.sfLabel} @ ${prev.rate} ${prev.rateType} ${prev.use}, LoopNet ${nu.sfLabel} @ ${nu.rate} ${nu.rateType} ${nu.use})`));
@@ -306,13 +313,15 @@ export function planSync(current, scraped) {
 
   for (const p of dashboard) {
     if (claimed.has(p)) continue;
-    conflicts.push(...suiteConflicts(p, []));
+    conflicts.push(...suiteConflicts(p, [], flagged));
+    if (p.units.every((u) => flagged.has(u))) continue;
     result.needsInput.push(`new LoopNet property not on the site: ${p.address}, ${p.city}, ${p.state} (${p.units.length} unit(s)) - needs photo, lat/lng, market, category, description before it can be added to data/listings.json. Get lat/lng with: node scripts/geocode-listing.mjs "${p.address}, ${p.city}, ${p.state}" then confirm the pin sits on the building (county parcel layer / aerial) - never type coordinates from memory`);
   }
 
   if (conflicts.length) {
     const held = result.changes.splice(0);
-    return alert(...conflicts, ...(held.length ? [`also held back until this is settled: ${held.join('; ')}`] : []));
+    return alert(...conflicts, ...(held.length ? [`also held back until this is settled: ${held.join('; ')}`] : []),
+      ...result.needsInput.map((x) => `also needs your input: ${x}`));
   }
   if (result.changes.length === 0) return result;
 

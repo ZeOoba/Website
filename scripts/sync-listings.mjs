@@ -19,6 +19,14 @@
  * Site-side flags in listings.json: `loopnetId` (match key), `pinned: true`
  * (listing is kept and left untouched even when LoopNet does not carry it).
  *
+ * The site can be ahead of LoopNet, so an out-of-date LoopNet page must not undo
+ * it. Any of these holds the whole run back as an alert:
+ *   - a suite in RETIRED is back on LoopNet
+ *   - a LoopNet space covers part of another suite (the SF would count twice)
+ *   - a suite with a 3D tour would be dropped or changed. /3d-tours/ keeps its
+ *     own copy of size, rent and availability, so both are updated by hand.
+ * Suites match by the space they name: "F-I-J" is "F, I and J".
+ *
  * planSync() is pure. Outcomes:
  *   noop   nothing to change
  *   apply  `next` is the new listings.json (caller regenerates + opens a PR)
@@ -46,8 +54,20 @@ export const LOOPNET_COMPANY_URL = 'https://www.loopnet.com/company/oxford-realt
 // diff, so an excluded listing is never added, flagged, or counted.
 export const EXCLUDE = { brokers: ['scott manhoff'], cities: ['potomac'] };
 
+// Suites taken off the site that LoopNet may still show. Taking a suite off the
+// site? Add it here, or the next sync can propose it again. Putting one back in
+// data/listings.json by hand is enough to list it again.
+export const RETIRED = [
+  { loopnetId: '41318384', address: '384-398 Morrison Rd', state: 'OH', suites: ['386'] },
+  { address: '2000-2002 Zettler Rd', state: 'OH', suites: ['2002'] },
+  { loopnetId: '33776831', address: '2203 Northwood Dr', state: 'MD', suites: ['C5-6'] },
+  { loopnetId: '39958427', address: '2800-2826 Banwick Rd', state: 'OH', suites: ['2802'] },
+  { loopnetId: '33608684', address: '9620 E State Route 350', state: 'MO', suites: ['107-108'] },
+  { loopnetId: '5166229', address: '29000 Information Ln', state: 'MD', suites: ['402'] },
+];
+
 // Copy in available-space.html that quotes the data; drift is warned, not rewritten.
-const FAQ_SF_RANGE = [1200, 6200];
+const FAQ_SF_RANGE = [1200, 5000];
 const FAQ_MARKETS = ['Columbus', 'Kansas City', 'Maryland'];
 
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -68,6 +88,99 @@ function streetKey(address, state) {
   return m ? `${m[0]}|${norm(state)}` : null;
 }
 const keyOf = (p) => (p.loopnetId ? `ln:${p.loopnetId}` : streetKey(p.address, p.state));
+
+// The single spaces a suite name covers: "F, I and J" and "F-I-J" -> f, i, j;
+// "C14-15" -> c14, c15; "G-H" -> g, h. Two parts joined by a dash are a range,
+// so "F-J" also covers g and h: reading too much raises an alert, reading too
+// little counts space twice. Empty when the name does not identify a suite
+// ("1st Floor", "Entire Building").
+export function suiteSpaces(name) {
+  const text = norm(name)
+    .replace(/[\u2010-\u2015]/g, '-')
+    .replace(/\b\d+(st|nd|rd|th) (floor|fl)\b/g, ' ')
+    .replace(/\b(suites?|stes?|units?|and)\b\.?|[&/+,;#]/g, ' , ')
+    .replace(/\s*-\s*/g, '-')
+    .replace(/(^|[\s,-])([a-z]) (?=\d)/g, '$1$2');
+  const spaces = new Set();
+  let prefix = '';
+  let longest = 0;
+  for (const group of text.split(/[\s,]+/).filter(Boolean)) {
+    const parts = group.replace(/(^|-)([a-z])-(?=\d)/g, '$1$2').replace(/(\d)-([a-z])$/, '$1$2').split('-').filter(Boolean).map((part) => {
+      const m = /^([a-z]{0,2})(\d{0,6})([a-z]?)$/.exec(part);
+      if (!m || (!m[2] && part.length > 1)) return null;
+      if (m[2] && m[1]) prefix = m[1];
+      return m[2] ? { pre: m[1] || prefix, n: Number(m[2]), digits: m[2], post: m[3] } : { letter: part };
+    });
+    if (parts.includes(null)) return [];
+    // A number shorter than one before it ("106/7") may be shorthand for 107. Only a plain range is expanded.
+    for (const [i, x] of parts.entries()) {
+      if (x.letter) continue;
+      if (x.digits.length < longest && !(parts.length === 2 && i === 1 && x.digits.length < parts[0].digits?.length)) return [];
+      longest = Math.max(longest, x.digits.length);
+    }
+    const [a, b] = parts;
+    if (parts.length === 2 && a.letter && b.letter) {
+      const [lo, hi] = [a.letter.charCodeAt(0), b.letter.charCodeAt(0)].sort((x, y) => x - y);
+      for (let c = lo; c <= hi; c++) spaces.add(String.fromCharCode(c));
+    } else if (parts.length === 2) {
+      // "106-08" is 106 to 108. A range that cannot be read cleanly identifies nothing, so it alerts.
+      if (a.letter || b.letter || a.pre !== b.pre || a.post || b.post) return [];
+      const end = b.digits.length < a.digits.length ? Number(a.digits.slice(0, -b.digits.length) + b.digits) : b.n;
+      const [lo, hi] = [a.n, end].sort((x, y) => x - y);
+      if (hi - lo > 1000) return [];
+      if (end < a.n && b.digits.length < a.digits.length) return []; // "9620-107": a street number, not a range
+      for (let n = lo; n <= hi; n++) spaces.add(a.pre + n);
+      spaces.add(a.pre + b.n); // "29000-402" may also be suite 402 at number 29000
+    } else {
+      for (const x of parts) spaces.add(x.letter || x.pre + x.n + x.post);
+    }
+  }
+  return [...spaces].sort();
+}
+// Two names for the same space share a key. A name with no suite in it only matches itself.
+const suiteKey = (name) => suiteSpaces(name).join('|') || `?${norm(name)}`;
+// The same number is the same space when either side leaves its letter off: "5" and "C5", "202A" and "202".
+// A letter alone may be a whole building, so "C" covers "C5", and "9050-H" is taken to touch "H".
+function overlaps(a, b) {
+  const split = (x) => /^([a-z]*)(\d*)([a-z]*)$/.exec(x).slice(1);
+  const same = (x, y) => x === y || !x || !y;
+  const inB = suiteSpaces(b).map(split);
+  return suiteSpaces(a).map(split).some(([pre, n, post]) => inB.some(([p, m, q]) => {
+    if (n && m) return n === m && same(pre, p) && same(post, q);
+    if (!n && !m) return pre === p;
+    return n ? (pre + post).includes(p) : (p + q).includes(pre);
+  }));
+}
+
+// Reasons a LoopNet property must not be applied over what the site lists there.
+function suiteConflicts(hit, listed) {
+  const out = [];
+  const who = hit.address;
+  const keys = new Set(listed.map((u) => suiteKey(u.suite)));
+  const gone = RETIRED.filter((r) => (r.loopnetId && r.loopnetId === String(hit.loopnetId || '')) ||
+    streetKey(r.address, r.state) === streetKey(hit.address, hit.state)).flatMap((r) => r.suites);
+  if (keys.size !== listed.length) out.push(`${who}: data/listings.json lists the same suite twice`);
+  hit.units.forEach((u, i) => {
+    for (const v of hit.units.slice(i + 1)) {
+      const [ku, kv] = [suiteKey(u.suite), suiteKey(v.suite)];
+      if (ku !== kv && keys.has(ku) && keys.has(kv)) continue; // the site lists both
+      if (ku === kv || overlaps(u.suite, v.suite)) out.push(`${who}: Suite ${u.suite} and Suite ${v.suite} on LoopNet cover the same space`);
+    }
+    if (keys.has(suiteKey(u.suite))) return;
+    if (gone.some((g) => overlaps(u.suite, g))) {
+      out.push(`${who}: Suite ${u.suite} was taken off the site but is on LoopNet - take it off LoopNet, or add it back to data/listings.json by hand if it is available again`);
+    }
+    const unclear = [u, ...listed].find((x) => suiteSpaces(x.suite).length === 0);
+    if (unclear && listed.length + hit.units.length > 1) {
+      out.push(`${who}: cannot tell which suite "${unclear.suite}" is, so Suite ${u.suite} on LoopNet may repeat one already listed`);
+    }
+    for (const c of listed) {
+      if (overlaps(u.suite, c.suite)) out.push(`${who}: Suite ${u.suite} overlaps Suite ${c.suite} on the site - listing both would count the space twice`);
+    }
+  });
+  return out;
+}
+const tourHold = (p, u, what) => `${p.name}: Suite ${u.suite} has a 3D tour but ${what} - correct LoopNet, or update data/listings.json and /3d-tours/ together by hand`;
 
 function indexRead(read) {
   const byKey = new Map();
@@ -137,6 +250,7 @@ export function planSync(current, scraped) {
     return alert(`the two reads disagree (read-1-only: ${onlyD.join(', ') || 'none'}; read-2-only: ${onlyP.join(', ') || 'none'})`);
   }
 
+  const conflicts = []; // anything here turns the whole run into an alert
   const currentUnits = current.reduce((n, p) => n + p.units.length, 0);
   const byKey = indexRead(dashboard);
   const matchedUnits = current.reduce((n, p) => {
@@ -145,7 +259,7 @@ export function planSync(current, scraped) {
     return n + (hit ? hit.units.length : 0);
   }, 0);
   if (currentUnits > 0 && matchedUnits < currentUnits * 0.5) {
-    return alert(`more than 50% of listed units would disappear in one run (${currentUnits} -> ${matchedUnits}); treating as a bad read`);
+    conflicts.push(`more than 50% of listed units would disappear in one run (${currentUnits} -> ${matchedUnits}); treating as a bad read`);
   }
 
   const next = [];
@@ -153,14 +267,16 @@ export function planSync(current, scraped) {
   for (const p of current) {
     const hit = findHit(p, byKey);
     if (!hit && p.pinned) { next.push(clone(p)); continue; }
+    if (!hit) for (const u of p.units) if (u.tour) conflicts.push(tourHold(p, u, 'is not on LoopNet'));
     if (!hit) { result.changes.push(`removed property: ${p.name} (no longer on LoopNet)`); continue; }
     claimed.add(hit);
     const np = clone(p);
-    const old = new Map(p.units.map((u) => [norm(u.suite), u]));
+    conflicts.push(...suiteConflicts(hit, p.units));
+    const old = new Map(p.units.map((u) => [suiteKey(u.suite), u]));
     const types = [...new Set(p.units.map((u) => u.rateType))];
     const propertyRateType = types.length === 1 ? types[0] : undefined;
     np.units = hit.units.map((u) => {
-      const prev = old.get(norm(u.suite));
+      const prev = old.get(suiteKey(u.suite));
       const rateType = u.rateType || (prev && prev.rateType) || propertyRateType;
       if (!rateType) {
         result.needsInput.push(`new unit with no rate type on LoopNet: ${p.name} Suite ${u.suite} - ${sfLabel(u)} @ ${money(u.rate)} - add it to data/listings.json by hand`);
@@ -169,23 +285,35 @@ export function planSync(current, scraped) {
       const nu = { suite: prev ? prev.suite : u.suite, sf: u.sf };
       if (u.sfMax) nu.sfMax = u.sfMax;
       Object.assign(nu, { sfLabel: sfLabel(u), rate: money(u.rate), rateType, use: u.use || (prev ? prev.use : p.category) });
+      // Site-only fields LoopNet does not carry: keep them through the weekly sync.
+      for (const k of ['avail', 'tour', 'agent', 'agentRole']) if (prev && prev[k] !== undefined) nu[k] = prev[k];
       if (!prev) result.changes.push(`new unit: ${p.name} Suite ${nu.suite} - ${nu.sfLabel} @ ${nu.rate} ${nu.rateType}`);
       else if (JSON.stringify(prev) !== JSON.stringify(nu)) {
-        result.changes.push(`changed: ${p.name} Suite ${nu.suite} - ${prev.sfLabel} @ ${prev.rate} ${prev.rateType} -> ${nu.sfLabel} @ ${nu.rate} ${nu.rateType}`);
+        if (prev.tour) conflicts.push(tourHold(p, prev, `LoopNet differs (site ${prev.sfLabel} @ ${prev.rate} ${prev.rateType} ${prev.use}, LoopNet ${nu.sfLabel} @ ${nu.rate} ${nu.rateType} ${nu.use})`));
+        else result.changes.push(`changed: ${p.name} Suite ${nu.suite} - ${prev.sfLabel} @ ${prev.rate} ${prev.rateType} -> ${nu.sfLabel} @ ${nu.rate} ${nu.rateType}`);
       }
       return prev && JSON.stringify(prev) === JSON.stringify(nu) ? clone(prev) : nu;
     }).filter(Boolean);
+    const kept = new Set(hit.units.map((u) => suiteKey(u.suite)));
+    for (const u of p.units) {
+      if (kept.has(suiteKey(u.suite))) continue;
+      if (u.tour) conflicts.push(tourHold(p, u, 'is not on LoopNet'));
+      else result.changes.push(`removed unit: ${p.name} Suite ${u.suite} (no longer on LoopNet)`);
+    }
     if (np.units.length === 0) { result.changes.push(`removed property: ${p.name} (no usable units on LoopNet)`); continue; }
-    const kept = new Set(hit.units.map((u) => norm(u.suite)));
-    for (const u of p.units) if (!kept.has(norm(u.suite))) result.changes.push(`removed unit: ${p.name} Suite ${u.suite} (no longer on LoopNet)`);
     next.push(np);
   }
 
   for (const p of dashboard) {
     if (claimed.has(p)) continue;
+    conflicts.push(...suiteConflicts(p, []));
     result.needsInput.push(`new LoopNet property not on the site: ${p.address}, ${p.city}, ${p.state} (${p.units.length} unit(s)) - needs photo, lat/lng, market, category, description before it can be added to data/listings.json. Get lat/lng with: node scripts/geocode-listing.mjs "${p.address}, ${p.city}, ${p.state}" then confirm the pin sits on the building (county parcel layer / aerial) - never type coordinates from memory`);
   }
 
+  if (conflicts.length) {
+    const held = result.changes.splice(0);
+    return alert(...conflicts, ...(held.length ? [`also held back until this is settled: ${held.join('; ')}`] : []));
+  }
   if (result.changes.length === 0) return result;
 
   const sfs = next.flatMap((p) => p.units.map((u) => [u.sf, u.sfMax || u.sf])).flat();

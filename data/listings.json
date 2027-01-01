@@ -16,11 +16,14 @@
     "units": [
       {
         "suite": "2000",
-        "sf": 4960,
-        "sfLabel": "4,960 SF",
-        "rate": "$8.00",
-        "rateType": "NNN",
-        "use": "Industrial"
+        "sf": 5000,
+        "sfLabel": "5,000 SF",
+        "rate": "$10.50",
+        "rateType": "MG",
+        "use": "Industrial",
+        "avail": "Available now",
+        "tour": "zettler-2000",
+        "agent": "Cushman & Wakefield"
       }
     ]
   },
@@ -46,7 +49,23 @@
         "sfLabel": "1,200 SF",
         "rate": "$10.99",
         "rateType": "+UTIL",
-        "use": "Flex"
+        "use": "Flex",
+        "avail": "Available now",
+        "tour": "northwood-b15",
+        "agent": "SVN Miller Commercial Real Estate",
+        "agentRole": "Leasing agent"
+      },
+      {
+        "suite": "C14-15",
+        "sf": 2400,
+        "sfLabel": "2,400 SF",
+        "rate": "$10.99",
+        "rateType": "+UTIL",
+        "use": "Industrial",
+        "avail": "Coming up. Ask about timing",
+        "tour": "northwood-c14-c15",
+        "agent": "SVN Miller Commercial Real Estate",
+        "agentRole": "Leasing agent"
       }
     ]
   },
@@ -66,12 +85,55 @@
     "loopnetId": "39958427",
     "units": [
       {
+        "suite": "2800",
+        "sf": 1500,
+        "sfLabel": "1,500 SF",
+        "rate": "$13.20",
+        "rateType": "MG",
+        "use": "Flex",
+        "avail": "Available now",
+        "tour": "banwick-2800",
+        "agent": "Kohr Royer Griffith",
+        "agentRole": "Leasing agent"
+      },
+      {
         "suite": "2808",
         "sf": 1500,
         "sfLabel": "1,500 SF",
         "rate": "$13.20",
         "rateType": "MG",
-        "use": "Flex"
+        "use": "Flex",
+        "avail": "Available February 2027",
+        "tour": "banwick-2808",
+        "agent": "Kohr Royer Griffith",
+        "agentRole": "Leasing agent"
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "name": "9620 E State Route 350",
+    "city": "Raytown",
+    "state": "MO",
+    "market": "Kansas City",
+    "category": "Flex",
+    "lat": 38.99217,
+    "lng": -94.46813,
+    "img": "/images/05-exterior-front.jpg",
+    "imgW": 485,
+    "slug": "9620-state-route-350",
+    "desc": "Flex industrial in the Raytown submarket of Kansas City, MO.",
+    "loopnetId": "33608684",
+    "units": [
+      {
+        "suite": "105",
+        "sf": 2943,
+        "sfLabel": "2,943 SF",
+        "rate": "$8.50",
+        "rateType": "NNN",
+        "use": "Flex",
+        "avail": "Available now",
+        "tour": "route-350-105"
       }
     ]
   },
@@ -91,20 +153,28 @@
     "loopnetId": "33272230",
     "units": [
       {
-        "suite": "J",
-        "sf": 1800,
-        "sfLabel": "1,800 SF",
-        "rate": "$13.00",
-        "rateType": "MG",
-        "use": "Industrial"
-      },
-      {
         "suite": "G-H",
         "sf": 3000,
         "sfLabel": "3,000 SF",
         "rate": "$13.00",
         "rateType": "MG",
-        "use": "Flex"
+        "use": "Flex",
+        "avail": "Available now",
+        "tour": "rarig-g-h",
+        "agent": "Kohr Royer Griffith",
+        "agentRole": "Leasing agent"
+      },
+      {
+        "suite": "F, I and J",
+        "sf": 4800,
+        "sfLabel": "4,800 SF",
+        "rate": "$12.50",
+        "rateType": "MG",
+        "use": "Industrial",
+        "avail": "Available January 2027",
+        "tour": "rarig-f-i-j",
+        "agent": "Kohr Royer Griffith",
+        "agentRole": "Leasing agent"
       }
     ]
   },
@@ -129,7 +199,9 @@
         "sfLabel": "5,000 SF",
         "rate": "$13.95",
         "rateType": "NNN",
-        "use": "Flex"
+        "use": "Flex",
+        "avail": "Available February 2027",
+        "tour": "red-branch-h"
       }
     ]
   },
@@ -153,9 +225,13 @@
         "suite": "202",
         "sf": 1500,
         "sfLabel": "1,500 SF",
-        "rate": "$15.20",
+        "rate": "$15.60",
         "rateType": "MG",
-        "use": "Flex"
+        "use": "Flex",
+        "avail": "Available February 2027",
+        "tour": "information-lane-202",
+        "agent": "SVN Miller Commercial Real Estate",
+        "agentRole": "Leasing agent"
       }
     ]
   }

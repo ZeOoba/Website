@@ -255,3 +255,14 @@ test('generate(): a sitemap that cannot be stamped fails the run before any file
   await assert.rejects(() => generate({ write: true, root, today: '2030-01-01' }), /exactly 1/);
   assert.deepStrictEqual(['listings.js', 'available-space.html'].map((f) => slurp(root, f)), before);
 });
+
+// The forms share a request with the suite's leasing agent, so the policy they link to has to list agents,
+// and the inquiry form has to say so where the visitor types.
+test('the privacy policy and the inquiry form both say requests may go to a leasing agent', () => {
+  const read = (f) => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', f), 'utf8');
+  const sharing = read('privacy.html').split('Information Sharing</h2>')[1].split('</ul>')[0];
+  assert.match(sharing, /<strong>Leasing agents<\/strong>/);
+  const form = read('listings.js').split('id="inquiryForm"')[1].split('</form>')[0];
+  assert.match(form, /leasing agent, we may share your request with them/);
+  assert.match(form, /href="\/privacy" target="_blank" rel="noopener"/); // a new tab, so typed answers are not lost
+});

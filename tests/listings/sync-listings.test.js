@@ -179,3 +179,235 @@ test('rate type: carried forward per unit, else the property-uniform type; mixed
   assert.strictEqual(r2.next[5].units.length, 2);
   assert.ok(r2.needsInput.some((x) => /112/.test(x) && /rate type/.test(x)));
 });
+
+test('availability date survives the sync', async () => {
+  const { planSync } = await load();
+  const cur = clone(DATA);
+  cur[0].units[0].avail = 'Available January 2027';
+  assert.strictEqual(planSync(cur, { reads: [mirror(), mirror()] }).action, 'noop');
+  const s = mirror();
+  s[0].units[0].rate = 12.5;
+  const u = planSync(cur, { reads: [s, clone(s)] }).next[0].units[0];
+  assert.strictEqual(u.rate, '$12.50');
+  assert.strictEqual(u.avail, 'Available January 2027');
+});
+
+// --- The site is ahead of LoopNet (2027-01-01) ------------------------------
+// Frozen copy of the ten suites with 3D tours, which LoopNet does not match yet.
+const unit = (suite, sf, rate, rateType, use, tour) => ({
+  suite, sf, sfLabel: `${sf.toLocaleString('en-US')} SF`, rate, rateType, use,
+  avail: 'Available now', tour, agent: 'Example Brokerage', agentRole: 'Leasing agent',
+});
+let nextId = 1;
+const property = (name, city, state, loopnetId, units, extra) => ({
+  id: nextId, name, city, state, market: state === 'MD' ? 'Maryland' : state === 'MO' ? 'Kansas City' : 'Columbus',
+  category: 'Flex', lat: state === 'MD' ? 38.77012 : state === 'MO' ? 39.00512 : 39.93064, lng: state === 'MD' ? -76.07012 : state === 'MO' ? -94.46512 : -82.91113,
+  img: '/images/10-zettler-2012-2026-exterior-.jpg', imgW: 800, slug: `x-${nextId++}`, desc: 'x', ...(loopnetId ? { loopnetId } : {}), ...extra, units,
+});
+const SITE = [
+  property('2000-2002 Zettler Rd', 'Columbus', 'OH', null, [unit('2000', 5000, '$10.50', 'MG', 'Industrial', 'zettler-2000')], { pinned: true }),
+  property('Northwood Business Center', 'Salisbury', 'MD', '33776831', [
+    unit('B15', 1200, '$10.99', '+UTIL', 'Flex', 'northwood-b15'), unit('C14-15', 2400, '$10.99', '+UTIL', 'Industrial', 'northwood-c14-c15')], { subtitle: '2203 Northwood Dr' }),
+  property('2800-2826 Banwick Rd', 'Columbus', 'OH', '39958427', [
+    unit('2800', 1500, '$13.20', 'MG', 'Flex', 'banwick-2800'), unit('2808', 1500, '$13.20', 'MG', 'Flex', 'banwick-2808')]),
+  property('9620 E State Route 350', 'Raytown', 'MO', '33608684', [unit('105', 2943, '$8.50', 'NNN', 'Flex', 'route-350-105')]),
+  property('1100 Rarig Ave', 'Columbus', 'OH', '33272230', [
+    unit('G-H', 3000, '$13.00', 'MG', 'Flex', 'rarig-g-h'), unit('F, I and J', 4800, '$12.50', 'MG', 'Industrial', 'rarig-f-i-j')]),
+  property('9050 Red Branch Rd', 'Columbia', 'MD', '30496667', [unit('H', 5000, '$13.95', 'NNN', 'Flex', 'red-branch-h')]),
+  property('Easton Technology Center', 'Easton', 'MD', '5166229', [unit('202', 1500, '$15.60', 'MG', 'Flex', 'information-lane-202')], { subtitle: '29000 Information Ln' }),
+];
+// LoopNet exactly as the site has it; `edit` then makes it differ. Rate types are left out, as on LoopNet.
+function siteRead(edit = () => {}) {
+  const read = SITE.map((p) => ({
+    ...(p.loopnetId ? { loopnetId: p.loopnetId } : {}), address: p.subtitle || p.name, city: p.city, state: p.state,
+    units: p.units.map((u) => ({ suite: u.suite, sf: u.sf, rate: parseFloat(u.rate.slice(1)), use: u.use })),
+  }));
+  const at = (address) => read.find((p) => p.address.includes(address));
+  edit(at, read);
+  return read;
+}
+async function plan(edit, cur = SITE) {
+  const { planSync } = await load();
+  const s = siteRead(edit);
+  const before = clone(cur);
+  const r = planSync(cur, { reads: [s, clone(s)] });
+  assert.deepStrictEqual(cur, before, 'input must not be mutated');
+  return r;
+}
+function assertAlert(r, re, cur = SITE) {
+  assert.strictEqual(r.action, 'alert', JSON.stringify(r.changes));
+  assert.match(r.reasons.join('\n'), re);
+  assert.deepStrictEqual(r.next, cur);
+  assert.deepStrictEqual(r.changes, []);
+}
+const extra = (suite, sf = 1800, rate = 13) => ({ suite, sf, rate, use: 'Flex' });
+// The same listings with no 3D tours, to prove a guard does not lean on the tour guard.
+const noTours = () => SITE.map((p) => ({ ...p, units: p.units.map(({ tour, ...u }) => u) }));
+
+test('a LoopNet that matches the site is a noop', async () => {
+  const r = await plan();
+  assert.strictEqual(r.action, 'noop');
+  assert.deepStrictEqual(r.next, SITE);
+});
+
+test('gap 1: a suite that is part of one we list is never added beside it', async () => {
+  for (const cur of [SITE, noTours()]) {
+    assertAlert(await plan((at) => at('Rarig').units.push(extra('J')), cur), /Suite J overlaps/, cur);
+    // Split, merged or only partly the same: LoopNet groups the space differently.
+    assertAlert(await plan((at) => { at('Rarig').units[1] = extra('J'); }, cur), /Suite J overlaps/, cur);
+    assertAlert(await plan((at) => { at('Rarig').units[1] = extra('F-J', 4800, 12.5); }, cur), /overlaps/, cur);
+    assertAlert(await plan((at) => at('Northwood').units.push(extra('C15', 1200)), cur), /Suite C15 overlaps/, cur);
+  }
+});
+
+test('a suite number LoopNet writes with its letter missing or added is still the same space', async () => {
+  const cur = noTours();
+  assertAlert(await plan((at) => at('Northwood').units.push(extra('5-6'))), /taken off the site/);
+  assertAlert(await plan((at) => at('Northwood').units.push(extra('15')), cur), /Suite 15 overlaps/, cur);
+  for (const name of ['202A', '202-A']) assertAlert(await plan((at) => at('Information').units.push(extra(name)), cur), new RegExp(`Suite ${name} overlaps`), cur);
+});
+
+test('a whole building, a street number in the name, or a short or reversed range still counts as the same space', async () => {
+  const cur = noTours();
+  const taken = [['Northwood', 'C'], ['Northwood', 'B-C'], ['Route 350', '106-08'], ['Route 350', '106-8'], ['Route 350', '109-106'], ['Banwick', '2801-03'], ['Information', '401-03']];
+  for (const [address, name] of taken) assertAlert(await plan((at) => at(address).units.push(extra(name)), cur), /taken off the site/, cur);
+  const double = [['Rarig', '1100-J'], ['Rarig', '1100J'], ['Rarig', 'J1'], ['Rarig', 'K-E'], ['Red Branch', '9050-H'], ['Red Branch', 'H-1'], ['Banwick', '2806-10']];
+  for (const [address, name] of double) assertAlert(await plan((at) => at(address).units.push(extra(name)), cur), new RegExp(`Suite ${name} overlaps`), cur);
+  for (const name of ['106A-109', 'C4A-C7A', 'B14-C15']) assertAlert(await plan((at) => at('Route 350').units.push(extra(name)), cur), /cannot tell which suite/, cur);
+  // Renamed rather than added: ours must not be swapped for it.
+  for (const name of ['9050-H', 'H1']) assertAlert(await plan((at) => { at('Red Branch').units[0].suite = name; }, cur), /overlaps Suite H/, cur);
+});
+
+test('a shortened number that cannot be read cleanly alerts instead of being guessed', async () => {
+  const cur = noTours();
+  const names = [['Route 350', '9620-107'], ['Route 350', '9620-105'], ['Information', '29000-402'], ['Northwood', '2203-5'], ['Route 350', '106/7'], ['Route 350', '106 & 08'],
+    ['Route 350', '106, 7, 8'], ['Route 350', '104/5'], ['Banwick', '2806/08'], ['Banwick', '2801/2'], ['Information', '401/2'], ['Route 350', '106-07-08'], ['Route 350', '106-109-10']];
+  for (const [address, name] of names) assertAlert(await plan((at) => at(address).units.push(extra(name)), cur), /cannot tell which suite|taken off the site/, cur);
+  assertAlert(await plan((at) => { at('Information').units[0].suite = '29000-202'; }, cur), /Suite 29000-202 overlaps Suite 202/, cur);
+  assertAlert(await plan((at) => { at('Route 350').units[0].suite = '9620-105'; at('Route 350').units.push(extra('106')); }, cur), /cannot tell which suite/, cur);
+  assertAlert(await plan((at) => { at('Route 350').units[0].suite = '9620-105'; }, cur), /cannot tell which suite/, cur);
+});
+
+test('a new suite beside a listed one whose name has no suite number alerts', async () => {
+  const cur = noTours();
+  cur[5].units[0].suite = 'Building C';
+  assertAlert(await plan((at) => { at('Red Branch').units[0].suite = 'Building C'; at('Red Branch').units.push(extra('C7')); }, cur), /cannot tell which suite "Building C"/, cur);
+});
+
+test('new suites that share nothing with ours still sync', async () => {
+  const cur = noTours();
+  for (const [address, name] of [['Northwood', 'C7-8'], ['Northwood', 'B14'], ['Banwick', '2810'], ['Route 350', '106'], ['Information', '403'], ['Rarig', 'E']]) {
+    const r = await plan((at) => at(address).units.push(extra(name)), cur);
+    assert.strictEqual(r.action, 'apply', `${name}: ${r.reasons.join('; ')}`);
+    assert.strictEqual(r.changes.length, 1, name);
+  }
+});
+
+test('two suites the site lists side by side do not alert when LoopNet matches', async () => {
+  const cur = noTours();
+  cur[6] = { ...cur[6], units: [...cur[6].units, { suite: '202A', sf: 1500, sfLabel: '1,500 SF', rate: '$15.20', rateType: 'MG', use: 'Flex' }] };
+  const r = await plan((at) => at('Information').units.push(extra('202A', 1500, 15.2)), cur);
+  assert.strictEqual(r.action, 'noop', r.reasons.join('; '));
+});
+
+test('tours hold even when nothing LoopNet shows at the property can be used', async () => {
+  const cur = clone(SITE);
+  cur[1].units[1].rateType = 'MG'; // mixed types, so a new suite has no rate type to inherit
+  assertAlert(await plan((at) => { at('Northwood').units = [extra('A1')]; }, cur), /Suite B15.*3D tour.*not on LoopNet/, cur);
+});
+
+test('gap 1: two entries on LoopNet for the same space alert, even when both are new', async () => {
+  const cur = noTours();
+  assertAlert(await plan((at) => at('Red Branch').units.push(extra('K-L'), extra('L')), cur), /Suite K-L and Suite L/, cur);
+  assertAlert(await plan((at) => at('Red Branch').units.push(extra('Suite H')), cur), /same space/, cur);
+});
+
+test('gap 1: a space LoopNet names without a suite number cannot be told apart, so it alerts', async () => {
+  const cur = noTours();
+  for (const name of ['1st Floor', 'Entire Building', 'FIJ']) {
+    assertAlert(await plan((at) => at('Rarig').units.push(extra(name)), cur), /cannot tell which suite/, cur);
+  }
+});
+
+test('gap 2: another spelling of a suite we list is the same suite, and keeps our name and site fields', async () => {
+  const spellings = [['Rarig', 1, ['F-I-J', 'F, I, J', 'F/I/J', 'F & I & J', 'Suites F, I & J', 'f i j', 'J, I and F']],
+    ['Rarig', 0, ['G & H', 'G and H', 'Units G-H', 'H/G']],
+    ['Northwood', 0, ['B-15', 'B 15', 'Ste B15', '#B15']],
+    ['Northwood', 1, ['C14-C15', 'C14 & C15', 'C14, 15', 'C-14-15', 'C14/15', 'C14\u201315']],
+    ['Information', 0, ['Suite 202', 'Ste. 202', '1st Floor, Ste 202']]];
+  for (const [address, i, names] of spellings) for (const name of names) {
+    const r = await plan((at) => { at(address).units[i].suite = name; });
+    assert.strictEqual(r.action, 'noop', `${name}: ${r.reasons.join('; ')}`);
+    assert.deepStrictEqual(r.next, SITE, name);
+  }
+});
+
+test('gap 2: a respelled suite without a tour is updated in place, not replaced', async () => {
+  const cur = noTours();
+  const r = await plan((at) => { Object.assign(at('Rarig').units[1], { suite: 'F-I-J', rate: 12 }); }, cur);
+  assert.strictEqual(r.action, 'apply');
+  assert.strictEqual(r.changes.length, 1);
+  assert.deepStrictEqual(r.next[4].units[1], { ...cur[4].units[1], rate: '$12.00' });
+});
+
+test('gap 3: a suite we took off the site is never brought back', async () => {
+  const back = [['Zettler', '2002'], ['Northwood', 'C5-6'], ['Northwood', 'C5'], ['Banwick', '2802'], ['Route 350', '107-108'], ['Route 350', 'Suite 108'], ['Information', '402']];
+  for (const cur of [SITE, noTours()]) for (const [address, suite] of back) {
+    assertAlert(await plan((at) => at(address).units.push(extra(suite)), cur), /taken off the site/, cur);
+  }
+});
+
+test('gap 3: a suite we took off is caught on a building the site no longer lists, by id or by address', async () => {
+  for (const id of [{ loopnetId: '41318384' }, {}]) {
+    assertAlert(await plan((at, read) => read.push({ ...id, address: '384-398 Morrison Rd', city: 'Columbus', state: 'OH', units: [extra('386', 1800, 9)] })), /Morrison.*386.*taken off the site/);
+  }
+});
+
+test('gap 3: a suite put back on the site by hand syncs again', async () => {
+  const cur = noTours();
+  cur[6] = { ...cur[6], units: [...cur[6].units, { suite: '402', sf: 1500, sfLabel: '1,500 SF', rate: '$15.20', rateType: 'MG', use: 'Flex' }] };
+  const r = await plan((at) => at('Information').units.push(extra('402', 1500, 15.2)), cur);
+  assert.strictEqual(r.action, 'noop', r.reasons.join('; '));
+});
+
+test('gap 3: a suite with a 3D tour is never dropped, whether its unit or its whole property is missing', async () => {
+  assertAlert(await plan((at) => at('Banwick').units.shift()), /Suite 2800.*3D tour.*not on LoopNet/);
+  assertAlert(await plan((at, read) => read.splice(read.indexOf(at('Route 350')), 1)), /Suite 105.*3D tour.*not on LoopNet/);
+});
+
+test('gaps 3 and 4: a suite with a 3D tour is never repriced, resized or otherwise changed', async () => {
+  const edits = [{ rate: 8 }, { sf: 4960 }, { sfMax: 6000 }, { rateType: 'NNN' }];
+  for (const e of edits) assertAlert(await plan((at) => Object.assign(at('Zettler').units[0], e)), /Suite 2000.*3D tour/);
+  const r = await plan((at) => Object.assign(at('Zettler').units[0], { rate: 8 }));
+  assert.match(r.reasons.join('\n'), /\$10\.50.*\$8\.00/);
+});
+
+test('one guard holds the whole run back and says what else it held', async () => {
+  const cur = SITE.map((p, i) => (i === 5 ? noTours()[5] : p));
+  const r = await plan((at, read) => {
+    at('Zettler').units[0].rate = 8;
+    at('Red Branch').units[0].rate = 14;
+    read.push({ address: '55 New Plant Ct', city: 'Owings Mills', state: 'MD', units: [extra('A')] });
+  }, cur);
+  assertAlert(r, /also held back.*Red Branch/, cur);
+  assert.match(r.needsInput.join(), /55 New Plant Ct/);
+});
+
+test('the replay from the review: LoopNet as it stood in November 2026 changes nothing', async () => {
+  const { planSync } = await load();
+  const at = (loopnetId, address, city, state, ...units) => ({ loopnetId, address, city, state, units: units.map(([suite, sf, rate, sfMax]) => ({ suite, sf, rate, ...(sfMax ? { sfMax } : {}) })) });
+  const read = [
+    at('41318384', '384-398 Morrison Rd', 'Columbus', 'OH', ['386', 1800, 9]),
+    at('33776831', '2205 Northwood Dr', 'Salisbury', 'MD', ['C5-6', 1200, 10.99, 2400], ['B15', 1200, 10.99]),
+    at('39958427', '2800-2826 Banwick Rd', 'Columbus', 'OH', ['2808', 1500, 13.2], ['2802', 1500, 13.2]),
+    at('33608684', '9620 E State Route 350', 'Raytown', 'MO', ['107-108', 2872, 9.99, 5745]),
+    at('33272230', '1100 Rarig Ave', 'Columbus', 'OH', ['J', 1800, 13], ['G-H', 3000, 13]),
+    at('30496667', '9050 Red Branch Rd', 'Columbia', 'MD', ['H', 5000, 13.95]),
+    at('5166229', '29000 Information Ln', 'Easton', 'MD', ['402', 1500, 15.2, 3000], ['202', 1500, 15.2, 3000]),
+  ];
+  for (const cur of [SITE, noTours()]) {
+    const r = planSync(cur, { reads: [read, clone(read)] });
+    assertAlert(r, /taken off the site/, cur);
+    for (const s of ['386', 'C5-6', '2802', '107-108', '402']) assert.ok(r.reasons.some((x) => x.includes(`Suite ${s} `)), s);
+  }
+});

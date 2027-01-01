@@ -117,7 +117,7 @@ test('size filter: each range shows exactly the properties with ANY single unit 
 
 // The live data may never contain the shape that broke the filter, so pin it with a fixture:
 // listings.js is served with its LISTINGS block swapped for three purpose-built properties.
-test('size filter, shipped bug pinned with a fixture: three 4,000 SF suites are NOT "10,000+ SF"; a 9,000-12,000 SF range unit IS', async () => {
+test('size filter, shipped bug pinned with a fixture: three 4,000 SF suites are NOT "10,000+ SF"; a 9,000-12,000 SF range unit IS, and the stats bar counts its maximum', async () => {
   const unit = (suite, sf, sfMax) => ({ suite, sf, ...(sfMax ? { sfMax } : {}), sfLabel: `${sf.toLocaleString('en-US')} SF`, rate: '$8.00', rateType: 'NNN', use: 'Industrial' });
   const base = { city: 'Columbus', state: 'OH', market: 'Columbus', category: 'Industrial', lat: 39.95, lng: -82.96, img: '/images/17-warehouse-columbus-external.jpg', imgW: 700, desc: 'fixture' };
   const fixture = [
@@ -136,6 +136,8 @@ test('size filter, shipped bug pinned with a fixture: three 4,000 SF suites are 
   await page.goto(`${server.url}/available-space.html`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#listingsPanel .as-card').length > 0);
   assert.deepEqual(await cardIds(page), [101, 102, 103]);
+  // Checked here because the live listings may have no range unit (none since the leased suites came off).
+  assert.equal((await stats(page)).sf, '36,000 SF', 'the stats bar adds the range unit at 12,000 SF, not 9,000');
   await page.selectOption('#filterSize', '10000-999999');
   assert.deepEqual(await cardIds(page), [102, 103], 'a property of three 4,000 SF suites must not appear under 10,000+ SF');
   await page.selectOption('#filterSize', '2000-5000');

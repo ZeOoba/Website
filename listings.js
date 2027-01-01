@@ -146,7 +146,7 @@
           "rate": "$8.50",
           "rateType": "NNN",
           "use": "Flex",
-          "avail": "Available January 2027",
+          "avail": "Available now",
           "tour": "route-350-105"
         }
       ]
@@ -777,6 +777,7 @@
             '<div class="form-group"><label for="inq-phone">Phone</label><input type="tel" id="inq-phone" name="phone" maxlength="40" autocomplete="tel"></div>' +
             '<div class="form-group"><label for="inq-company">Company</label><input type="text" id="inq-company" name="company" maxlength="150" autocomplete="organization"></div>' +
             '<div class="form-group"><label for="inq-message">Anything we should know?</label><textarea id="inq-message" name="message" rows="3" maxlength="2000" placeholder="Your use, move-in timing, door or power needs"></textarea></div>' +
+            '<p class="as-inquiry__alt">If this space has a leasing agent, we may share your request with them. See our <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>' +
             '<button type="submit" class="btn btn--gold btn--full" id="inquirySubmit">Send Inquiry</button>' +
             '<p class="form-error as-inquiry__error" id="inquiryError" role="alert" hidden></p>' +
             '<p class="as-inquiry__alt">Prefer email or phone? <a id="inquiryMailto" href="mailto:info@oxfordra.net">info@oxfordra.net</a> &middot; <a href="tel:+13015126125">301.512.6125</a></p>' +

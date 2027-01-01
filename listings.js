@@ -428,7 +428,7 @@
     });
     return '<div class="as-table-wrap"><table class="as-table" aria-label="Available listings">' +
       '<thead><tr>' +
-      '<th>Property</th><th>Location</th><th>Unit/Suite</th><th>SF Available</th><th>Use</th><th>Asking Rent</th><th></th>' +
+      '<th>Property</th><th>Location</th><th>Unit/Suite</th><th>SF Available</th><th>Use</th><th>Asking Rent</th><th aria-label="Inquire"></th>' +
       '</tr></thead>' +
       '<tbody>' + rows + '</tbody></table></div>';
   }

@@ -264,5 +264,8 @@ test('the privacy policy and the inquiry form both say requests may go to a leas
   assert.match(sharing, /<strong>Leasing agents<\/strong>/);
   const form = read('listings.js').split('id="inquiryForm"')[1].split('</form>')[0];
   assert.match(form, /leasing agent, we may share your request with them/);
+  // the two how-to-inquire answers on the page promise the same thing as the form
+  assert.strictEqual(read('available-space.html').split('If the space has a leasing agent, we may share your request with them.').length, 3);
+  assert.doesNotMatch(sharing, /categories of service providers/); // agents and authorities are not our vendors
   assert.match(form, /href="\/privacy" target="_blank" rel="noopener"/); // a new tab, so typed answers are not lost
 });

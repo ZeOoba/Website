@@ -264,5 +264,5 @@ test('the privacy policy and the inquiry form both say requests may go to a leas
   assert.match(sharing, /<strong>Leasing agents<\/strong>/);
   const form = read('listings.js').split('id="inquiryForm"')[1].split('</form>')[0];
   assert.match(form, /leasing agent, we may share your request with them/);
-  assert.match(form, /href="\/privacy"/);
+  assert.match(form, /href="\/privacy" target="_blank" rel="noopener"/); // a new tab, so typed answers are not lost
 });

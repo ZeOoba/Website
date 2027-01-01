@@ -397,7 +397,7 @@
     // A single-suite card's Inquire names that suite (mailto subject and the inquiry form's preselection).
     var only = p.units.length === 1 ? p.units[0] : null;
     html += '<div class="as-card__footer">' +
-      '<a href="mailto:info@oxfordra.net?subject=Inquiry%20-%20' + encodeURIComponent(only ? p.name + ' Suite ' + only.suite : p.name) + '" class="as-card__cta" data-inquire="' + p.id + '"' + (only ? ' data-suite="' + escAttr(only.suite) + '"' : '') + ' aria-label="Inquire about ' + p.name + '">Inquire</a>' +
+      '<a href="mailto:info@oxfordra.net?subject=Inquiry%20-%20' + encodeURIComponent(only ? p.name + ' Suite ' + only.suite : p.name) + '" class="as-card__cta" data-inquire="' + p.id + '"' + (only ? ' data-suite="' + escAttr(only.suite) + '"' : '') + ' aria-label="Inquire about ' + (only ? 'Suite ' + escAttr(only.suite) + ' at ' : '') + escAttr(p.name) + '">Inquire</a>' +
       '<a href="tel:+13015126125" class="as-card__phone" title="Call 301.512.6125" aria-label="Call 301.512.6125">' +
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6A19.79 19.79 0 012.12 4.18 2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.362 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.338 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>' +
       '</a>' +

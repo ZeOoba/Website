@@ -21,7 +21,7 @@ const ROOT = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..'
 const DIST = path.join(ROOT, 'dist');
 
 // Directories copied recursively.
-const SITE_DIRS = ['assets', 'images', 'fonts', 'markets', 'properties', 'resources'];
+const SITE_DIRS = ['3d-tours', 'assets', 'images', 'fonts', 'markets', 'properties', 'resources'];
 
 // Every published root file, enumerated one-by-one — no wildcards. Adding a
 // public page means adding it here; that is deliberate, this is the boundary

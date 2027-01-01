@@ -47,7 +47,7 @@ export const LOOPNET_COMPANY_URL = 'https://www.loopnet.com/company/oxford-realt
 export const EXCLUDE = { brokers: ['scott manhoff'], cities: ['potomac'] };
 
 // Copy in available-space.html that quotes the data; drift is warned, not rewritten.
-const FAQ_SF_RANGE = [1200, 6200];
+const FAQ_SF_RANGE = [1200, 5000];
 const FAQ_MARKETS = ['Columbus', 'Kansas City', 'Maryland'];
 
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -169,6 +169,8 @@ export function planSync(current, scraped) {
       const nu = { suite: prev ? prev.suite : u.suite, sf: u.sf };
       if (u.sfMax) nu.sfMax = u.sfMax;
       Object.assign(nu, { sfLabel: sfLabel(u), rate: money(u.rate), rateType, use: u.use || (prev ? prev.use : p.category) });
+      // Site-only fields LoopNet does not carry: keep them through the weekly sync.
+      for (const k of ['avail', 'tour', 'agent', 'agentRole']) if (prev && prev[k] !== undefined) nu[k] = prev[k];
       if (!prev) result.changes.push(`new unit: ${p.name} Suite ${nu.suite} - ${nu.sfLabel} @ ${nu.rate} ${nu.rateType}`);
       else if (JSON.stringify(prev) !== JSON.stringify(nu)) {
         result.changes.push(`changed: ${p.name} Suite ${nu.suite} - ${prev.sfLabel} @ ${prev.rate} ${prev.rateType} -> ${nu.sfLabel} @ ${nu.rate} ${nu.rateType}`);

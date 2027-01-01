@@ -30,11 +30,14 @@
       "units": [
         {
           "suite": "2000",
-          "sf": 4960,
-          "sfLabel": "4,960 SF",
-          "rate": "$8.00",
-          "rateType": "NNN",
-          "use": "Industrial"
+          "sf": 5000,
+          "sfLabel": "5,000 SF",
+          "rate": "$10.50",
+          "rateType": "MG",
+          "use": "Industrial",
+          "avail": "Available now",
+          "tour": "zettler-2000",
+          "agent": "Cushman & Wakefield"
         }
       ]
     },
@@ -60,7 +63,23 @@
           "sfLabel": "1,200 SF",
           "rate": "$10.99",
           "rateType": "+UTIL",
-          "use": "Flex"
+          "use": "Flex",
+          "avail": "Available now",
+          "tour": "northwood-b15",
+          "agent": "SVN Miller Commercial Real Estate",
+          "agentRole": "Leasing agent"
+        },
+        {
+          "suite": "C14-15",
+          "sf": 2400,
+          "sfLabel": "2,400 SF",
+          "rate": "$10.99",
+          "rateType": "+UTIL",
+          "use": "Industrial",
+          "avail": "Coming up. Ask about timing",
+          "tour": "northwood-c14-c15",
+          "agent": "SVN Miller Commercial Real Estate",
+          "agentRole": "Leasing agent"
         }
       ]
     },
@@ -80,12 +99,55 @@
       "loopnetId": "39958427",
       "units": [
         {
+          "suite": "2800",
+          "sf": 1500,
+          "sfLabel": "1,500 SF",
+          "rate": "$13.20",
+          "rateType": "MG",
+          "use": "Flex",
+          "avail": "Available now",
+          "tour": "banwick-2800",
+          "agent": "Kohr Royer Griffith",
+          "agentRole": "Leasing agent"
+        },
+        {
           "suite": "2808",
           "sf": 1500,
           "sfLabel": "1,500 SF",
           "rate": "$13.20",
           "rateType": "MG",
-          "use": "Flex"
+          "use": "Flex",
+          "avail": "Available February 2027",
+          "tour": "banwick-2808",
+          "agent": "Kohr Royer Griffith",
+          "agentRole": "Leasing agent"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "9620 E State Route 350",
+      "city": "Raytown",
+      "state": "MO",
+      "market": "Kansas City",
+      "category": "Flex",
+      "lat": 38.99217,
+      "lng": -94.46813,
+      "img": "/images/05-exterior-front.jpg",
+      "imgW": 485,
+      "slug": "9620-state-route-350",
+      "desc": "Flex industrial in the Raytown submarket of Kansas City, MO.",
+      "loopnetId": "33608684",
+      "units": [
+        {
+          "suite": "105",
+          "sf": 2943,
+          "sfLabel": "2,943 SF",
+          "rate": "$8.50",
+          "rateType": "NNN",
+          "use": "Flex",
+          "avail": "Available January 2027",
+          "tour": "route-350-105"
         }
       ]
     },
@@ -105,20 +167,28 @@
       "loopnetId": "33272230",
       "units": [
         {
-          "suite": "J",
-          "sf": 1800,
-          "sfLabel": "1,800 SF",
-          "rate": "$13.00",
-          "rateType": "MG",
-          "use": "Industrial"
-        },
-        {
           "suite": "G-H",
           "sf": 3000,
           "sfLabel": "3,000 SF",
           "rate": "$13.00",
           "rateType": "MG",
-          "use": "Flex"
+          "use": "Flex",
+          "avail": "Available now",
+          "tour": "rarig-g-h",
+          "agent": "Kohr Royer Griffith",
+          "agentRole": "Leasing agent"
+        },
+        {
+          "suite": "F, I and J",
+          "sf": 4800,
+          "sfLabel": "4,800 SF",
+          "rate": "$12.50",
+          "rateType": "MG",
+          "use": "Industrial",
+          "avail": "Available January 2027",
+          "tour": "rarig-f-i-j",
+          "agent": "Kohr Royer Griffith",
+          "agentRole": "Leasing agent"
         }
       ]
     },
@@ -143,7 +213,9 @@
           "sfLabel": "5,000 SF",
           "rate": "$13.95",
           "rateType": "NNN",
-          "use": "Flex"
+          "use": "Flex",
+          "avail": "Available February 2027",
+          "tour": "red-branch-h"
         }
       ]
     },
@@ -167,9 +239,13 @@
           "suite": "202",
           "sf": 1500,
           "sfLabel": "1,500 SF",
-          "rate": "$15.20",
+          "rate": "$15.60",
           "rateType": "MG",
-          "use": "Flex"
+          "use": "Flex",
+          "avail": "Available February 2027",
+          "tour": "information-lane-202",
+          "agent": "SVN Miller Commercial Real Estate",
+          "agentRole": "Leasing agent"
         }
       ]
     }
@@ -307,8 +383,21 @@
       '<div class="as-unit__sf"><span class="as-unit__label">Size</span>' + u.sfLabel + '</div>' +
       '<div class="as-unit__use"><span class="as-unit__label">Use</span>' + u.use + '</div>' +
       '<div class="as-unit__rate"><span class="as-unit__label">Asking</span>' + u.rate + ' <span class="as-unit__rate-type">' + u.rateType + '</span></div>' +
-      '<a href="mailto:info@oxfordra.net?subject=Inquiry%20-%20' + encodeURIComponent(subject) + '" class="as-unit__inquire" data-inquire="' + pId + '" data-suite="' + escAttr(u.suite) + '" aria-label="' + label + '">Inquire</a>' +
+      '<a href="mailto:info@oxfordra.net?subject=Inquiry%20-%20' + encodeURIComponent(subject) + '" class="as-unit__inquire" data-inquire="' + pId + '" data-suite="' + escAttr(u.suite) + '" aria-label="' + label + '">Inquire</a>' + availLine(u) + tourLink(u, pName) +
       '</div>';
+  }
+
+  // When the suite can be occupied, and its listing broker if it has one (same markup as scripts/build-listings.mjs)
+  function availLine(u) {
+    return (u.avail ? '<div class="as-unit__avail">' + escAttr(u.avail) + '</div>' : '') + agentLine(u);
+  }
+  function agentLine(u) {
+    return u.agent ? '<div class="as-unit__avail as-unit__agent">' + escAttr(u.agentRole || 'Exclusive agent') + ': ' + escAttr(u.agent) + '</div>' : '';
+  }
+
+  // Suites with a walkthrough in /3d-tours/ (same markup as tourLink in scripts/build-listings.mjs)
+  function tourLink(u, pName) {
+    return u.tour ? '<a href="/3d-tours/#/' + escAttr(u.tour) + '" class="as-tour" aria-label="Walk through Suite ' + escAttr(u.suite) + ' at ' + escAttr(pName || '') + ' in 3D">Walk it in 3D</a>' : '';
   }
 
   function escAttr(s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
@@ -390,14 +479,14 @@
         '<div><span class="as-unit__label">Suite</span> ' + u.suite + '</div>' +
         '<div><span class="as-unit__label">Size</span> ' + u.sfLabel + '</div>' +
         '<div><span class="as-unit__label">Asking</span> ' + u.rate + ' <span class="as-unit__rate-type">' + u.rateType + '</span></div>' +
-        '</div>' +
+        '</div>' + availLine(u) +
         '</div>';
     }
 
     // A single-suite card's Inquire names that suite (mailto subject and the inquiry form's preselection).
     var only = p.units.length === 1 ? p.units[0] : null;
     html += '<div class="as-card__footer">' +
-      '<a href="mailto:info@oxfordra.net?subject=Inquiry%20-%20' + encodeURIComponent(only ? p.name + ' Suite ' + only.suite : p.name) + '" class="as-card__cta" data-inquire="' + p.id + '"' + (only ? ' data-suite="' + escAttr(only.suite) + '"' : '') + ' aria-label="Inquire about ' + p.name + '">Inquire</a>' +
+      '<a href="mailto:info@oxfordra.net?subject=Inquiry%20-%20' + encodeURIComponent(only ? p.name + ' Suite ' + only.suite : p.name) + '" class="as-card__cta" data-inquire="' + p.id + '"' + (only ? ' data-suite="' + escAttr(only.suite) + '"' : '') + ' aria-label="Inquire about ' + p.name + '">Inquire</a>' + (only ? tourLink(only, p.name) : '') +
       '<a href="tel:+13015126125" class="as-card__phone" title="Call 301.512.6125" aria-label="Call 301.512.6125">' +
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6A19.79 19.79 0 012.12 4.18 2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.362 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.338 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>' +
       '</a>' +
@@ -418,11 +507,11 @@
         rows += '<tr data-id="' + p.id + '"' + (!isFirst ? ' class="as-table__sub"' : '') + '>' +
           '<td class="as-table__name">' + propName + '</td>' +
           '<td>' + propLoc + '</td>' +
-          '<td>Suite ' + u.suite + '</td>' +
+          '<td>Suite ' + u.suite + availLine(u) + '</td>' +
           '<td class="as-table__sf">' + u.sfLabel + '</td>' +
           '<td>' + u.use + '</td>' +
           '<td class="as-table__rate">' + u.rate + ' ' + u.rateType + '</td>' +
-          '<td><a href="mailto:info@oxfordra.net?subject=Inquiry%20-%20' + encodeURIComponent(p.name + ' Suite ' + u.suite) + '" class="as-table__action" data-inquire="' + p.id + '" data-suite="' + escAttr(u.suite) + '" aria-label="Inquire about ' + p.name + ' Suite ' + u.suite + '">Inquire</a></td>' +
+          '<td><a href="mailto:info@oxfordra.net?subject=Inquiry%20-%20' + encodeURIComponent(p.name + ' Suite ' + u.suite) + '" class="as-table__action" data-inquire="' + p.id + '" data-suite="' + escAttr(u.suite) + '" aria-label="Inquire about ' + p.name + ' Suite ' + u.suite + '">Inquire</a> ' + tourLink(u, p.name) + '</td>' +
           '</tr>';
       });
     });
@@ -590,7 +679,7 @@
         '<span class="detail-unit-row__sf">' + u.sfLabel + '</span>' +
         '<span class="detail-unit-row__use">' + u.use + '</span>' +
         '<span class="detail-unit-row__rate">' + u.rate + ' <small>' + u.rateType + '</small></span>' +
-        '</div>' +
+        '</div>' + availLine(u) +
         '</div>';
     });
     unitsHTML += '</div>';

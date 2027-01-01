@@ -279,6 +279,28 @@ test('system prompt keeps its safety rails: no outside capital, decline legal/ta
   assert.match(sys, /never say or imply that ORA has no debt or does not use lenders/);
 });
 
+test('system prompt declines off-topic requests and advice in plain words, and names Gabriel with his contact details', async () => {
+  const { handler, calls } = load();
+  await readAll(await handler(post(ask('hi')), ctx));
+  const sys = calls[0].body.system[0].text;
+  const section = (title) => (sys.split(title + '\n')[1] || '').split('\n\n')[0];
+  const offTopic = section('OFF-TOPIC REQUESTS');
+  assert.match(offTopic, /I can't help with that here/, 'a stated decline, not a judgement call');
+  assert.match(offTopic, /creative writing/i);
+  assert.match(offTopic, /arithmetic/i);
+  assert.match(offTopic, /even if it is short or harmless/i);
+  assert.match(offTopic, /real estate[^.]*on topic/i, 'rent math and industry definitions must stay answerable');
+  const advice = section('LEGAL, TAX, OR FINANCIAL ADVICE');
+  assert.match(advice, /I can't advise on that/);
+  assert.match(advice, /counsel or advisor/);
+  assert.match(advice, /good time to buy, sell, or exchange/, 'timing questions are advice too');
+  assert.match(advice, /Do not describe how others typically structure/);
+  const unpublished = section('UNPUBLISHED FIGURES');
+  assert.match(unpublished, /I don't have a published figure for that/);
+  assert.match(unpublished, /Gabriel directly at ggoldberg@oxfordra\.net/);
+  assert.match(section('CONTACTING GABRIEL'), /by name/);
+});
+
 test('the injected knowledge base is non-empty, well-formed and free of internal-threshold wording', async () => {
   const { handler, calls } = load();
   await handler(post(ask()), ctx);

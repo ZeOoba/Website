@@ -118,6 +118,7 @@ test('every ItemList and BreadcrumbList has sequential positions and a numberOfI
 // or dropping a FAQPage anywhere, passed. A page added to the sitemap must be
 // added here too.
 const EXPECTED_JSONLD_TYPES = {
+  '3d-tours/index.html': ['BreadcrumbList'],
   'index.html': ['FAQPage', 'Organization', 'WebSite'],
   'about.html': ['BreadcrumbList', 'FAQPage', 'Organization'],
   'portfolio.html': ['BreadcrumbList', 'FAQPage', 'ItemList'],

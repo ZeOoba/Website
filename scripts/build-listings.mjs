@@ -76,6 +76,10 @@ export function validate(listings) {
       if (!/^\$\d+\.\d{2}$/.test(u.rate)) throw new Error(`${who} suite "${u.suite}": rate must look like $12.34`);
       if (!(u.rateType in RATE_TYPES)) throw new Error(`${who} suite "${u.suite}": unknown rateType "${u.rateType}"`);
       if (u.sfMax !== undefined && !(typeof u.sfMax === 'number' && u.sfMax > u.sf)) throw new Error(`${who} suite "${u.suite}": sfMax must exceed sf`);
+      if (u.avail !== undefined && (typeof u.avail !== 'string' || !u.avail)) throw new Error(`${who} suite "${u.suite}": avail must be text like "Available January 2027"`);
+      if (u.tour !== undefined && !/^[a-z0-9-]+$/.test(u.tour)) throw new Error(`${who} suite "${u.suite}": tour must be a 3D tour slug`);
+      if (u.agent !== undefined && (typeof u.agent !== 'string' || !u.agent)) throw new Error(`${who} suite "${u.suite}": agent must be the listing broker's firm name`);
+      if (u.agentRole !== undefined && (u.agentRole !== 'Leasing agent' || !u.agent)) throw new Error(`${who} suite "${u.suite}": agentRole must be "Leasing agent" and needs an agent`);
     }
   }
   return listings;
@@ -89,6 +93,10 @@ function esc(s) {
 }
 const fmtSF = (n) => n.toLocaleString('en-US') + ' SF';
 const totalSF = (p) => p.units.reduce((s, u) => s + (u.sfMax || u.sf), 0);
+// "Walk it in 3D" link for a suite that has a tour in 3d-tours/ (same markup as tourLink in listings.js).
+const tourLink = (p, u) => `<a href="/3d-tours/#/${u.tour}" class="as-tour" aria-label="Walk through Suite ${esc(u.suite)} at ${esc(p.name)} in 3D">Walk it in 3D</a>`;
+// Listing broker, for a suite that has one: "Exclusive agent" unless agentRole says otherwise (same markup as agentLine in listings.js).
+const agentLine = (u) => `<div class="as-unit__avail as-unit__agent">${esc(u.agentRole || 'Exclusive agent')}: ${esc(u.agent)}</div>`;
 const mailto = (subject) => 'mailto:info@oxfordra.net?subject=Inquiry%20-%20' + encodeURIComponent(subject);
 
 // ── 1. listings.js block ─────────────────────────────────────────────────────
@@ -150,6 +158,9 @@ function card(p) {
       L.push(`                <div class="as-unit__use"><span class="as-unit__label">Use</span>${esc(u.use)}</div>`);
       L.push(`                <div class="as-unit__rate"><span class="as-unit__label">Asking</span>${esc(u.rate)} <span class="as-unit__rate-type">${esc(u.rateType)}</span></div>`);
       L.push(`                <a href="${mailto(p.name + ' Suite ' + u.suite)}" class="as-unit__inquire" data-inquire="${p.id}" data-suite="${esc(u.suite)}" aria-label="Inquire about Suite ${esc(u.suite)} at ${esc(p.name)}">Inquire</a>`);
+      if (u.avail) L.push(`                <div class="as-unit__avail">${esc(u.avail)}</div>`);
+      if (u.agent) L.push(`                ${agentLine(u)}`);
+      if (u.tour) L.push(`                ${tourLink(p, u)}`);
       L.push('              </div>');
     }
     L.push('            </div>');
@@ -161,12 +172,15 @@ function card(p) {
     L.push(`                <div><span class="as-unit__label">Size</span> ${esc(u.sfLabel)}</div>`);
     L.push(`                <div><span class="as-unit__label">Asking</span> ${esc(u.rate)} <span class="as-unit__rate-type">${esc(u.rateType)}</span></div>`);
     L.push('              </div>');
+    if (u.avail) L.push(`              <div class="as-unit__avail">${esc(u.avail)}</div>`);
+    if (u.agent) L.push(`              ${agentLine(u)}`);
     L.push('            </div>');
   }
   L.push('            <div class="as-card__footer">');
   // A single-suite card names its suite (mailto subject; listings.js preselects it in the inquiry form).
   const only = multi ? null : p.units[0];
   L.push(`              <a href="${mailto(only ? p.name + ' Suite ' + only.suite : p.name)}" class="as-card__cta" data-inquire="${p.id}"${only ? ` data-suite="${esc(only.suite)}"` : ''} aria-label="Inquire about ${esc(p.name)}">Inquire</a>`);
+  if (only && only.tour) L.push(`              ${tourLink(p, only)}`);
   L.push('              <a href="tel:+13015126125" class="as-card__phone" title="Call 301.512.6125" aria-label="Call 301.512.6125">');
   L.push(`                ${PHONE_SVG}`);
   L.push('              </a>');
@@ -203,6 +217,7 @@ export function renderSchema(listings) {
         '@type': 'ListItem', position: items.length + 1,
         item: {
           '@type': 'Offer', name: `${p.name}, Suite ${u.suite}`,
+          ...(u.avail ? { description: u.avail } : {}),
           url: `https://oxfordra.net/available-space#${p.slug}`,
           businessFunction: 'http://purl.org/goodrelations/v1#LeaseOut',
           price, priceCurrency: 'USD',

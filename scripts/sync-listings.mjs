@@ -234,8 +234,12 @@ function fingerprint(read) {
     [keyOf(p), norm(u.suite), u.sf, u.sfMax || '', u.rate.toFixed(2), u.rateType || ''].join('|'))).sort();
 }
 
-export function planSync(current, scraped) {
-  const result = { action: 'noop', reasons: [], changes: [], needsInput: [], warnings: [], next: current };
+export function planSync(site, scraped) {
+  // Smaller sizes (`partOf`) are ours alone: LoopNet carries the whole space, so they are not compared with it.
+  // They go back beside their whole, and a LoopNet entry for one still alerts because it overlaps the whole.
+  const current = site.map((p) => ({ ...p, units: p.units.filter((u) => !u.partOf) }));
+  const parts = new Map(current.map((p, i) => [p, site[i].units.filter((u) => u.partOf)]));
+  const result = { action: 'noop', reasons: [], changes: [], needsInput: [], warnings: [], next: site };
   const alert = (...reasons) => ({ ...result, action: 'alert', reasons });
 
   const s = scraped || {};
@@ -271,8 +275,8 @@ export function planSync(current, scraped) {
   const claimed = new Set();
   for (const p of current) {
     const hit = findHit(p, byKey);
-    if (!hit && p.pinned) { next.push(clone(p)); continue; }
-    if (!hit) for (const u of p.units) if (u.tour) conflicts.push(tourHold(p, u, 'is not on LoopNet'));
+    if (!hit && p.pinned) { next.push(clone(site[current.indexOf(p)])); continue; }
+    if (!hit) for (const u of [...p.units, ...parts.get(p)]) if (u.tour) conflicts.push(tourHold(p, u, 'is not on LoopNet'));
     if (!hit) { result.changes.push(`removed property: ${p.name} (no longer on LoopNet)`); continue; }
     claimed.add(hit);
     const np = clone(p);
@@ -306,6 +310,12 @@ export function planSync(current, scraped) {
       if (kept.has(suiteKey(u.suite))) continue;
       if (u.tour) conflicts.push(tourHold(p, u, 'is not on LoopNet'));
       else result.changes.push(`removed unit: ${p.name} Suite ${u.suite} (no longer on LoopNet)`);
+    }
+    for (const u of parts.get(p)) {
+      const whole = np.units.find((x) => x.suite === u.partOf);
+      if (whole && whole.sf >= u.sf) np.units.splice(np.units.findLastIndex((x) => x === whole || x.partOf === u.partOf) + 1, 0, clone(u));
+      else if (u.tour) conflicts.push(tourHold(p, u, `Suite ${u.partOf}, which it is part of, changed on LoopNet`));
+      else result.changes.push(`removed unit: ${p.name} Suite ${u.suite} (part of Suite ${u.partOf}, which changed on LoopNet)`);
     }
     if (np.units.length === 0) { result.changes.push(`removed property: ${p.name} (no usable units on LoopNet)`); continue; }
     next.push(np);

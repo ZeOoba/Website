@@ -70,6 +70,26 @@ test('validate rejects a listing missing a required field', async () => {
   assert.throws(() => validate(bad), /units/);
 });
 
+test('a smaller size inside a listed suite gets its own row and offer but is not counted as more space', async () => {
+  const { renderCards, renderSchema, validate } = await import(url.pathToFileURL(path.join(ROOT, 'scripts', 'build-listings.mjs')).href);
+  const { availabilityBySlug } = await import(url.pathToFileURL(path.join(ROOT, 'scripts', 'build-portfolio.mjs')).href);
+  const p = DATA[0];
+  const u = { ...p.units[0], suite: 'F, I and J', sf: 4800, sfLabel: '4,800 SF' };
+  delete u.sfMax;
+  const part = { ...u, suite: 'J', sf: 1800, sfLabel: '1,800 SF', partOf: 'F, I and J' };
+  const list = [{ ...p, units: [u, part] }];
+  const html = renderCards(list);
+  assert.match(html, />1 Space</);
+  assert.match(html, /4,800 SF total/);
+  assert.match(html, /View 1 Available Space and 1 Smaller Size</);
+  assert.match(html, /Smaller option within F, I and J/);
+  assert.strictEqual(html.split('class="as-unit"').length, 3);
+  assert.match(renderSchema(list), /Smaller option within Suite F, I and J/);
+  assert.strictEqual(availabilityBySlug(list).get(p.slug), 1);
+  for (const bad of ['K', 'J']) assert.throws(() => validate([{ ...p, units: [u, { ...part, partOf: bad }] }]), /partOf/);
+  assert.throws(() => validate([{ ...p, units: [u, { ...part, sf: 5000 }] }]), /partOf/);
+});
+
 test('validate rejects coordinates that are rounded guesses or outside the listing state', async () => {
   const { validate } = await load();
   const mutate = (fn) => { const bad = JSON.parse(JSON.stringify(DATA)); fn(bad[0]); return bad; };

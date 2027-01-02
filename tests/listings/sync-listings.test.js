@@ -250,6 +250,28 @@ test('a LoopNet that matches the site is a noop', async () => {
   assert.deepStrictEqual(r.next, SITE);
 });
 
+// Two smaller sizes offered from one listed suite. LoopNet carries only the whole.
+const withParts = (edit = (u) => u) => SITE.map((p) => (p.name !== '1100 Rarig Ave' ? p : { ...p, units: [...p.units,
+  ...[unit('F and I', 3000, '$13.00', 'MG', 'Industrial', 'rarig-f-i'), unit('J', 1800, '$13.00', 'MG', 'Industrial', 'rarig-j')]
+    .map((u) => edit({ ...u, partOf: 'F, I and J' }))] }));
+
+test('smaller sizes inside a listed suite are kept and never compared with LoopNet', async () => {
+  const cur = withParts();
+  const same = await plan(undefined, cur);
+  assert.strictEqual(same.action, 'noop');
+  assert.deepStrictEqual(same.next, cur);
+  const added = await plan((at) => at('Banwick').units.push({ ...extra('2812'), rateType: 'MG' }), cur);
+  assert.strictEqual(added.action, 'apply', added.reasons.join());
+  assert.deepStrictEqual(added.next.find((p) => /Rarig/.test(p.name)), cur.find((p) => /Rarig/.test(p.name)));
+  // LoopNet listing one of them on its own would count the space twice; losing the whole takes the sizes with it.
+  assertAlert(await plan((at) => at('Rarig').units.push(extra('J')), cur), /Suite J overlaps Suite F, I and J/, cur);
+  assertAlert(await plan((at) => at('Rarig').units.pop(), cur), /Suite J has a 3D tour but Suite F, I and J, which it is part of, changed/, cur);
+  const plain = noTours().map((p, i) => ({ ...p, units: withParts(({ tour, ...u }) => u)[i].units.map(({ tour, ...u }) => u) }));
+  const gone = await plan((at) => at('Rarig').units.pop(), plain);
+  assert.strictEqual(gone.action, 'apply', gone.reasons.join());
+  assert.deepStrictEqual(gone.next.find((p) => /Rarig/.test(p.name)).units.map((u) => u.suite), ['G-H']);
+});
+
 test('gap 1: a suite that is part of one we list is never added beside it', async () => {
   for (const cur of [SITE, noTours()]) {
     assertAlert(await plan((at) => at('Rarig').units.push(extra('J')), cur), /Suite J overlaps/, cur);

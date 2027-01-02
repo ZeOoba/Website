@@ -31,7 +31,8 @@ const LISTINGS = JSON.parse(readFileSync(path.join(ROOT, 'data', 'listings.json'
 
 // ---- oracle ---------------------------------------------------------------------
 const hi = (u) => u.sfMax || u.sf;
-const totalSF = (p) => p.units.reduce((s, u) => s + hi(u), 0);
+const whole = (p) => p.units.filter((u) => !u.partOf); // a smaller size cut from a listed suite is not counted again
+const totalSF = (p) => whole(p).reduce((s, u) => s + hi(u), 0);
 const RANGES = { '0-2000': [0, 2000], '2000-5000': [2000, 5000], '5000-10000': [5000, 10000], '10000-999999': [10000, 999999] };
 const inRange = (p, [min, max]) => p.units.some((u) => hi(u) >= min && u.sf <= max);
 const matchesQuery = (p, q) => {
@@ -45,7 +46,7 @@ const expected = ({ q = '', market = '', type = '', size = '', sort = 'featured'
   else if (sort === 'name') list = [...list].sort((a, b) => a.name.localeCompare(b.name));
   return list;
 };
-const unitCount = (list) => list.reduce((s, p) => s + p.units.length, 0);
+const unitCount = (list) => list.reduce((s, p) => s + whole(p).length, 0);
 const statText = (list) => {
   const rates = list.flatMap((p) => p.units.map((u) => parseFloat(u.rate.replace('$', '')))).filter((r) => !Number.isNaN(r));
   const range = !rates.length ? '—' : Math.min(...rates) === Math.max(...rates) ? `$${Math.min(...rates).toFixed(2)}` : `$${Math.min(...rates).toFixed(2)} – $${Math.max(...rates).toFixed(2)}`;
@@ -231,7 +232,7 @@ test('the stats bar follows every filter (units, total SF using each unit\'s max
 test('table view lists one row per unit (property name only on its first row) and cards view comes back', async () => {
   const { page, context } = await open();
   await page.click('#viewTable');
-  assert.equal(await page.locator('.as-table tbody tr').count(), unitCount(expected()));
+  assert.equal(await page.locator('.as-table tbody tr').count(), expected().flatMap((p) => p.units).length);
   const named = await page.$$eval('.as-table tbody tr', (rows) => rows.filter((r) => r.querySelector('.as-table__name').textContent.trim()).map((r) => Number(r.dataset.id)));
   assert.deepEqual(named, ids(expected()), 'exactly one named row per property, in order');
   await page.click('#viewCards');
@@ -251,6 +252,23 @@ test('a multi-unit card expands to show every unit and collapses again (aria-exp
   assert.ok(await opened.evaluate((el) => el.classList.contains('as-card--expanded')));
   await page.locator(`.as-card__expand[data-id="${p.id}"]`).click();
   assert.equal(await page.locator(`.as-card__expand[data-id="${p.id}"]`).getAttribute('aria-expanded'), 'false');
+  await context.close();
+});
+
+test('a smaller size inside a listed suite is shown with its own tour but never counted as more space', async () => {
+  const p = LISTINGS.find((x) => x.units.some((u) => u.partOf));
+  if (!p) return; // none listed just now
+  const { page, context } = await open();
+  const card = page.locator(`.as-card[data-id="${p.id}"]`);
+  const n = whole(p).length;
+  assert.equal(await card.locator('.as-card__badge').innerText().then((t) => t.toLowerCase()), n > 1 ? `${n} spaces` : '1 space');
+  assert.ok((await card.locator('.as-card__stats').innerText()).toLowerCase().includes(`${totalSF(p).toLocaleString('en-US')} sf total`));
+  await page.locator(`.as-card__expand[data-id="${p.id}"]`).click();
+  for (const u of p.units.filter((x) => x.partOf)) {
+    const row = card.locator(`.as-unit[data-suite="${u.suite}"]`);
+    assert.match((await row.innerText()).toLowerCase(), new RegExp(`smaller option within ${u.partOf}`.toLowerCase()));
+    if (u.tour) assert.equal(await row.locator('.as-tour').getAttribute('href'), `/3d-tours/#/${u.tour}`);
+  }
   await context.close();
 });
 

@@ -189,6 +189,32 @@
           "tour": "rarig-f-i-j",
           "agent": "Kohr Royer Griffith",
           "agentRole": "Leasing agent"
+        },
+        {
+          "suite": "F and I",
+          "sf": 3000,
+          "sfLabel": "3,000 SF",
+          "rate": "$13.00",
+          "rateType": "MG",
+          "use": "Industrial",
+          "avail": "Available now",
+          "tour": "rarig-f-i",
+          "agent": "Kohr Royer Griffith",
+          "agentRole": "Leasing agent",
+          "partOf": "F, I and J"
+        },
+        {
+          "suite": "J",
+          "sf": 1800,
+          "sfLabel": "1,800 SF",
+          "rate": "$13.00",
+          "rateType": "MG",
+          "use": "Industrial",
+          "avail": "Available now",
+          "tour": "rarig-j",
+          "agent": "Kohr Royer Griffith",
+          "agentRole": "Leasing agent",
+          "partOf": "F, I and J"
         }
       ]
     },
@@ -281,8 +307,15 @@
   function fmtSF(n) {
     return n >= 1000 ? n.toLocaleString() + ' SF' : n + ' SF';
   }
+  // A suite with `partOf` is a smaller size cut from a suite already listed: shown, but never counted twice.
+  function wholeUnits(p) {
+    return p.units.filter(function (u) { return !u.partOf; });
+  }
+  function viewLabel(n, smaller) {
+    return 'View ' + n + ' Available Space' + (n > 1 ? 's' : '') + (smaller ? ' and ' + smaller + ' Smaller Size' + (smaller > 1 ? 's' : '') : '');
+  }
   function totalSF(p) {
-    return p.units.reduce(function (s, u) { return s + (u.sfMax || u.sf); }, 0);
+    return wholeUnits(p).reduce(function (s, u) { return s + (u.sfMax || u.sf); }, 0);
   }
 
   // ── Populate filter dropdowns ─────────────────────────────────────────────────
@@ -348,10 +381,10 @@
 
   // ── Stats bar ─────────────────────────────────────────────────────────────────
   function renderStats() {
-    var units = filtered.reduce(function (s, p) { return s + p.units.length; }, 0);
+    var units = filtered.reduce(function (s, p) { return s + wholeUnits(p).length; }, 0);
     el('statListings').textContent = units;
     var sf = filtered.reduce(function (s, p) {
-      return s + p.units.reduce(function (us, u) { return us + (u.sfMax || u.sf); }, 0);
+      return s + totalSF(p);
     }, 0);
     el('statSF').textContent = sf.toLocaleString() + ' SF';
 
@@ -389,7 +422,8 @@
 
   // When the suite can be occupied, and its listing broker if it has one (same markup as scripts/build-listings.mjs)
   function availLine(u) {
-    return (u.avail ? '<div class="as-unit__avail">' + escAttr(u.avail) + '</div>' : '') + agentLine(u);
+    return (u.partOf ? '<div class="as-unit__avail">Smaller option within ' + escAttr(u.partOf) + '</div>' : '') +
+      (u.avail ? '<div class="as-unit__avail">' + escAttr(u.avail) + '</div>' : '') + agentLine(u);
   }
   function agentLine(u) {
     return u.agent ? '<div class="as-unit__avail as-unit__agent">' + escAttr(u.agentRole || 'Exclusive agent') + ': ' + escAttr(u.agent) + '</div>' : '';
@@ -440,9 +474,10 @@
   // ── Card HTML ─────────────────────────────────────────────────────────────────
   function cardHTML(p) {
     var multiUnit = p.units.length > 1;
+    var spaces = wholeUnits(p).length;
     var isExpanded = expandedIds[p.id];
     var totalPropSF = totalSF(p);
-    var badgeText = multiUnit ? p.units.length + ' Spaces' : '1 Space';
+    var badgeText = spaces > 1 ? spaces + ' Spaces' : '1 Space';
     var subtitle = p.subtitle ? '<div class="as-card__subtitle">' + p.subtitle + '</div>' : '';
 
     var html = '<article class="as-card' + (isExpanded ? ' as-card--expanded' : '') + '" data-id="' + p.id + '">' +
@@ -465,7 +500,7 @@
 
     if (multiUnit) {
       html += '<button class="as-card__expand" data-id="' + p.id + '" aria-expanded="' + (isExpanded ? 'true' : 'false') + '">' +
-        '<span>' + (isExpanded ? 'Hide Spaces' : 'View ' + p.units.length + ' Available Spaces') + '</span>' +
+        '<span>' + (isExpanded ? 'Hide Spaces' : viewLabel(spaces, p.units.length - spaces)) + '</span>' +
         '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5L6 7.5L9 4.5"/></svg>' +
         '</button>';
       html += '<div class="as-card__units' + (isExpanded ? ' as-card__units--open' : '') + '">';
@@ -592,7 +627,8 @@
       }
       var goldIcon = buildDiamondIcon('#C9A96E');
       function popupEntry(p) {
-        var unitText = p.units.length === 1 ? '1 space' : p.units.length + ' spaces';
+        var n = wholeUnits(p).length;
+        var unitText = n === 1 ? '1 space' : n + ' spaces';
         return '<strong style="font-family:DM Sans,sans-serif;color:#1B2A4A">' + p.name + '</strong><br>' +
           '<span style="font-family:DM Sans,sans-serif;font-size:12px;color:#596B7D">' + p.city + ', ' + p.state + ' &bull; ' + unitText + '</span><br>' +
           '<button class="as-map-popup__details" data-id="' + p.id + '" style="margin-top:6px;font-family:DM Sans,sans-serif;font-size:11px;text-transform:uppercase;letter-spacing:.1em;border:1px solid #1B2A4A;background:none;padding:4px 12px;cursor:pointer;color:#1B2A4A">Details</button>';

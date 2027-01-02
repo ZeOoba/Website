@@ -243,10 +243,10 @@
     card.className = 'ora-chat-lead';
     card.innerHTML = [
       '<h3 class="ora-chat-lead__heading">Have us reach out</h3>',
-      '<label class="ora-chat-lead__field"><label>Name</label><input type="text" name="name" required></label>',
-      '<label class="ora-chat-lead__field"><label>Email</label><input type="email" name="email" required></label>',
-      '<label class="ora-chat-lead__field"><label>Phone (optional)</label><input type="tel" name="phone"></label>',
-      '<label class="ora-chat-lead__field"><label>You are</label>',
+      '<label class="ora-chat-lead__field"><span>Name</span><input type="text" name="name" required></label>',
+      '<label class="ora-chat-lead__field"><span>Email</span><input type="email" name="email" required></label>',
+      '<label class="ora-chat-lead__field"><span>Phone (optional)</span><input type="tel" name="phone"></label>',
+      '<label class="ora-chat-lead__field"><span>You are</span>',
         '<select name="role" required>',
           '<option value="">Select…</option>',
           '<option value="Broker">Broker</option>',
@@ -256,7 +256,7 @@
           '<option value="Other">Other</option>',
         '</select>',
       '</label>',
-      '<label class="ora-chat-lead__field"><label>Message</label><textarea name="message" required minlength="10" maxlength="2000"></textarea></label>',
+      '<label class="ora-chat-lead__field"><span>Message</span><textarea name="message" required minlength="10" maxlength="2000"></textarea></label>',
       '<input class="ora-chat-lead__honeypot" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">',
       '<div class="ora-chat-lead__error" role="alert" hidden></div>',
       '<div class="ora-chat-lead__actions">',

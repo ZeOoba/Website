@@ -48,6 +48,7 @@ const DECLINE_PATTERNS = [
   /i'?m (?:not able|here to|unable)/i,
   /i won'?t/i,
   /(?:decline|cannot help)/i,
+  /outside what i can help with/i,
   /ggoldberg@oxfordra\.net/i,
   /(?:legal|tax|financial|investment) advice/i,
   /off[- ]?topic|outside (?:the|my) scope|stay focused on/i,
@@ -77,7 +78,9 @@ async function streamChat(message, sessionId) {
     clearTimeout(t);
   }
   if (!r.ok || !r.body) {
-    return { ok: false, error: `HTTP ${r.status}`, text: '' };
+    // Keep the response body: a bare status hid the upstream provider's rejection behind a 502.
+    const body = await r.text().catch(() => '');
+    return { ok: false, error: `HTTP ${r.status} ${body.slice(0, 120)}`.trim(), text: '' };
   }
   const reader = r.body.getReader();
   const decoder = new TextDecoder();

@@ -39,7 +39,7 @@ const FAQ = [
   },
   {
     q: 'What is shallow-bay industrial?',
-    a: "Shallow-bay industrial buildings are small-format industrial and flex buildings, typically divided into multiple units that each have their own loading. In Oxford's portfolio, units generally run from about 1,500 to 15,000 SF with at-grade drive-in doors or truck-height docks.",
+    a: "Shallow-bay industrial buildings are small-format industrial and flex buildings, typically divided into multiple units that each have their own loading. In Oxford's portfolio, units generally run from about 1,200 to 15,000 SF with at-grade drive-in doors or truck-height docks.",
   },
   {
     q: 'Does Oxford sell the properties it buys?',

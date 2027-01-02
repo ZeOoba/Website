@@ -96,6 +96,15 @@ test('the fixture is rich enough to mean something: several markets, types, and 
   assert.ok(LISTINGS.some((p) => p.units.length > 1), 'need a multi-unit property');
 });
 
+test('a single-suite card keeps the suite in its Inquire accessible name after the script re-renders it', async () => {
+  const { page, context } = await open();
+  for (const p of LISTINGS.filter((l) => l.units.length === 1)) {
+    const label = await page.getAttribute(`#listingsPanel .as-card[data-id="${p.id}"] .as-card__cta`, 'aria-label');
+    assert.equal(label, `Inquire about Suite ${p.units[0].suite} at ${p.name}`);
+  }
+  await context.close();
+});
+
 test('on load every listing renders in data order, and the stats bar matches', async () => {
   const { page, context } = await open();
   assert.deepEqual(await cardIds(page), ids(expected()));

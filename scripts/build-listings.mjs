@@ -179,7 +179,7 @@ function card(p) {
   L.push('            <div class="as-card__footer">');
   // A single-suite card names its suite (mailto subject; listings.js preselects it in the inquiry form).
   const only = multi ? null : p.units[0];
-  L.push(`              <a href="${mailto(only ? p.name + ' Suite ' + only.suite : p.name)}" class="as-card__cta" data-inquire="${p.id}"${only ? ` data-suite="${esc(only.suite)}"` : ''} aria-label="Inquire about ${esc(p.name)}">Inquire</a>`);
+  L.push(`              <a href="${mailto(only ? p.name + ' Suite ' + only.suite : p.name)}" class="as-card__cta" data-inquire="${p.id}"${only ? ` data-suite="${esc(only.suite)}"` : ''} aria-label="Inquire about ${only ? `Suite ${esc(only.suite)} at ` : ''}${esc(p.name)}">Inquire</a>`);
   if (only && only.tour) L.push(`              ${tourLink(p, only)}`);
   L.push('              <a href="tel:+13015126125" class="as-card__phone" title="Call 301.512.6125" aria-label="Call 301.512.6125">');
   L.push(`                ${PHONE_SVG}`);

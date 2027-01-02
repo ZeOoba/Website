@@ -68,7 +68,7 @@ test('a suite with a listing broker names the agent on its tour, its card and it
   try {
     await page.goto(base());
     const units = await page.evaluate('UNITS.map((u) => ({ slug: u.slug, agent: u.agent }))');
-    assert.deepEqual(units.filter((u) => u.agent).map((u) => u.slug), ['zettler-2000', 'rarig-g-h', 'rarig-f-i-j', 'banwick-2808', 'banwick-2800', 'northwood-b15', 'northwood-c14-c15', 'information-lane-202']);
+    assert.deepEqual(units.filter((u) => u.agent).map((u) => u.slug), ['zettler-2000', 'rarig-g-h', 'rarig-f-i-j', 'rarig-f-i', 'rarig-j', 'banwick-2808', 'banwick-2800', 'northwood-b15', 'northwood-c14-c15', 'information-lane-202']);
     const { firm, name, tel, mail } = units.find((u) => u.agent).agent;
     assert.equal(await page.getByText(`Exclusive agent: ${firm}`).count(), 1, 'tour list card');
     await page.locator('#contact select').selectOption('zettler-2000');
@@ -112,7 +112,7 @@ test('a suite with a listing broker names the agent on its tour, its card and it
       assert.doesNotMatch(await page.locator('main').innerText(), /exclusive agent|Cushman/i);
     }
     // Rarig and Banwick: the agent is the only contact, so no call, text or email link there may go to Oxford first.
-    for (const slug of ['rarig-g-h', 'rarig-f-i-j', 'banwick-2800', 'banwick-2808']) {
+    for (const slug of ['rarig-g-h', 'rarig-f-i-j', 'rarig-f-i', 'rarig-j', 'banwick-2800', 'banwick-2808']) {
       const { agent } = units.find((u) => u.slug === slug);
       await page.goto(`${base()}#/${slug}`);
       const c = page.locator('#contact');
@@ -145,6 +145,7 @@ test('the 3D tours and the listings page offer the same suites', () => {
 });
 
 test('the 3D tours and the listings page give the same size, rent, rent type and availability', () => {
+  // `part` in the tour must match `partOf` in the listing, or one page would count the space twice.
   // The tours page holds its own copy of these. A change to data/listings.json has to be made here too.
   const root = new URL('../../', import.meta.url);
   const js = readFileSync(new URL('3d-tours/tour.js', root), 'utf8');
@@ -159,6 +160,8 @@ test('the 3D tours and the listings page give the same size, rent, rent type and
     const text = (new RegExp(`<a href="#/${u.tour}">[^<]*</a>([^<]*)`).exec(html) || [])[1] || '';
     const monthly = money((u.sf * Number(u.rate.slice(1))) / 12);
     const rents = [`${u.rate}/SF per year, ${u.rateType}`, `${monthly} a month`];
+    const whole = u.partOf ? listed.find((x) => x.suite === u.partOf && x.agent === u.agent).tour : null;
+    assert.equal(field('part'), whole, `${u.tour}: the larger space it belongs to in tour.js`);
     assert.equal(field('sf'), u.sf, `${u.tour}: size in tour.js`);
     assert.equal(field('avail'), u.avail, `${u.tour}: availability in tour.js`);
     // "ak" colors the badge and drives the "available now" filter.
@@ -174,6 +177,6 @@ test('the 3D tours and the listings page give the same size, rent, rent type and
     if (total) assert.equal(total[2], money((u.sf * (Number(u.rate.slice(1)) + Number(total[1]))) / 12), `${u.tour}: monthly total in tour.js`);
     const size = (n) => n.toLocaleString('en-US');
     assert.equal(u.sfLabel, `${size(u.sf)}${u.sfMax ? `\u2013${size(u.sfMax)}` : ''} SF`, `${u.tour}: size label in listings.json`);
-    assert.ok(text.startsWith(`: ${u.sfLabel}, ${field('price')}. ${u.avail}.`), `${u.tour}: index.html says "${text}"`);
+    assert.ok(text.replace(/ Part of [^.]+\./, '').startsWith(`: ${u.sfLabel}, ${field('price')}. ${u.avail}.`), `${u.tour}: index.html says "${text}"`);
   }
 });

@@ -221,7 +221,8 @@ ${items}
 // Suites currently listed per listings.json slug. A property with no listing
 // (everything leased) has no entry, so it renders no badge.
 export function availabilityBySlug(listings) {
-  return new Map(listings.map((p) => [p.slug, p.units.length]));
+  // `partOf` marks a smaller size cut from a suite already counted.
+  return new Map(listings.map((p) => [p.slug, p.units.filter((u) => !u.partOf).length]));
 }
 
 function card(a, avail) {

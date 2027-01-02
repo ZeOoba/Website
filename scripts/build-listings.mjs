@@ -80,6 +80,8 @@ export function validate(listings) {
       if (u.tour !== undefined && !/^[a-z0-9-]+$/.test(u.tour)) throw new Error(`${who} suite "${u.suite}": tour must be a 3D tour slug`);
       if (u.agent !== undefined && (typeof u.agent !== 'string' || !u.agent)) throw new Error(`${who} suite "${u.suite}": agent must be the listing broker's firm name`);
       if (u.agentRole !== undefined && (u.agentRole !== 'Leasing agent' || !u.agent)) throw new Error(`${who} suite "${u.suite}": agentRole must be "Leasing agent" and needs an agent`);
+      const whole = u.partOf === undefined || p.units.find((x) => x.suite === u.partOf);
+      if (!whole || whole === u || whole.partOf || whole.sf < u.sf) throw new Error(`${who} suite "${u.suite}": partOf must name a larger suite listed at this property`);
     }
   }
   return listings;
@@ -92,11 +94,14 @@ function esc(s) {
     .replace(/–/g, '&ndash;').replace(/—/g, '&mdash;');
 }
 const fmtSF = (n) => n.toLocaleString('en-US') + ' SF';
-const totalSF = (p) => p.units.reduce((s, u) => s + (u.sfMax || u.sf), 0);
+// A suite with `partOf` is a smaller size cut from a suite already listed, so counts and totals leave it out (same rule as wholeUnits in listings.js).
+export const wholeUnits = (p) => p.units.filter((u) => !u.partOf);
+const totalSF = (p) => wholeUnits(p).reduce((s, u) => s + (u.sfMax || u.sf), 0);
 // "Walk it in 3D" link for a suite that has a tour in 3d-tours/ (same markup as tourLink in listings.js).
 const tourLink = (p, u) => `<a href="/3d-tours/#/${u.tour}" class="as-tour" aria-label="Walk through Suite ${esc(u.suite)} at ${esc(p.name)} in 3D">Walk it in 3D</a>`;
 // Listing broker, for a suite that has one: "Exclusive agent" unless agentRole says otherwise (same markup as agentLine in listings.js).
 const agentLine = (u) => `<div class="as-unit__avail as-unit__agent">${esc(u.agentRole || 'Exclusive agent')}: ${esc(u.agent)}</div>`;
+const partLine = (u) => `<div class="as-unit__avail">Smaller option within ${esc(u.partOf)}</div>`;
 const mailto = (subject) => 'mailto:info@oxfordra.net?subject=Inquiry%20-%20' + encodeURIComponent(subject);
 
 // ── 1. listings.js block ─────────────────────────────────────────────────────
@@ -126,12 +131,13 @@ function cardImg(p) {
 
 function card(p) {
   const multi = p.units.length > 1;
+  const spaces = wholeUnits(p).length;
   const L = [];
   // id = slug so /available-space#<slug> (the portfolio badges) resolves in static HTML too.
   L.push(`        <article class="as-card" id="${esc(p.slug)}" data-id="${p.id}">`);
   L.push('          <div class="as-card__img">');
   L.push(...cardImg(p));
-  L.push(`            <span class="as-card__badge as-card__badge--available">${multi ? p.units.length + ' Spaces' : '1 Space'}</span>`);
+  L.push(`            <span class="as-card__badge as-card__badge--available">${spaces > 1 ? spaces + ' Spaces' : '1 Space'}</span>`);
   L.push('          </div>');
   L.push('          <div class="as-card__body">');
   L.push(`            <h2 class="as-card__title">${esc(p.name)}</h2>`);
@@ -147,7 +153,7 @@ function card(p) {
   L.push('            </div>');
   if (multi) {
     L.push(`            <button class="as-card__expand" data-id="${p.id}" aria-expanded="false">`);
-    L.push(`              <span>View ${p.units.length} Available Spaces</span>`);
+    L.push(`              <span>View ${spaces} Available Space${spaces > 1 ? 's' : ''}</span>`);
     L.push(`              ${CHEVRON_SVG}`);
     L.push('            </button>');
     L.push('            <div class="as-card__units">');
@@ -158,6 +164,7 @@ function card(p) {
       L.push(`                <div class="as-unit__use"><span class="as-unit__label">Use</span>${esc(u.use)}</div>`);
       L.push(`                <div class="as-unit__rate"><span class="as-unit__label">Asking</span>${esc(u.rate)} <span class="as-unit__rate-type">${esc(u.rateType)}</span></div>`);
       L.push(`                <a href="${mailto(p.name + ' Suite ' + u.suite)}" class="as-unit__inquire" data-inquire="${p.id}" data-suite="${esc(u.suite)}" aria-label="Inquire about Suite ${esc(u.suite)} at ${esc(p.name)}">Inquire</a>`);
+      if (u.partOf) L.push(`                ${partLine(u)}`);
       if (u.avail) L.push(`                <div class="as-unit__avail">${esc(u.avail)}</div>`);
       if (u.agent) L.push(`                ${agentLine(u)}`);
       if (u.tour) L.push(`                ${tourLink(p, u)}`);
@@ -217,7 +224,7 @@ export function renderSchema(listings) {
         '@type': 'ListItem', position: items.length + 1,
         item: {
           '@type': 'Offer', name: `${p.name}, Suite ${u.suite}`,
-          ...(u.avail ? { description: u.avail } : {}),
+          ...(u.avail || u.partOf ? { description: [u.avail, u.partOf && `Smaller option within Suite ${u.partOf}`].filter(Boolean).join('. ') } : {}),
           url: `https://oxfordra.net/available-space#${p.slug}`,
           businessFunction: 'http://purl.org/goodrelations/v1#LeaseOut',
           price, priceCurrency: 'USD',

@@ -175,6 +175,32 @@
         "tour": "rarig-f-i-j",
         "agent": "Kohr Royer Griffith",
         "agentRole": "Leasing agent"
+      },
+      {
+        "suite": "F and I",
+        "sf": 3000,
+        "sfLabel": "3,000 SF",
+        "rate": "$13.00",
+        "rateType": "MG",
+        "use": "Industrial",
+        "avail": "Available now",
+        "tour": "rarig-f-i",
+        "agent": "Kohr Royer Griffith",
+        "agentRole": "Leasing agent",
+        "partOf": "F, I and J"
+      },
+      {
+        "suite": "J",
+        "sf": 1800,
+        "sfLabel": "1,800 SF",
+        "rate": "$13.00",
+        "rateType": "MG",
+        "use": "Industrial",
+        "avail": "Available now",
+        "tour": "rarig-j",
+        "agent": "Kohr Royer Griffith",
+        "agentRole": "Leasing agent",
+        "partOf": "F, I and J"
       }
     ]
   },

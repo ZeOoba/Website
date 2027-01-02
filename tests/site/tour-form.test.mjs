@@ -100,7 +100,7 @@ test('a failed send keeps what was typed and gives the phone and email', async (
 
 test('the all-tours page lets the visitor pick a space, and the form fits a phone', async () => {
   const { page, context, posts } = await open('', { viewport: { width: 390, height: 844 } });
-  assert.equal(await page.locator('#qu option').count(), 11);
+  assert.equal(await page.locator('#qu option').count(), 13);
   await page.selectOption('#qu', 'northwood-b15');
   await page.fill('#qn', 'Pat');
   await page.fill('#qe', 'pat@example.com');

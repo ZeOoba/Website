@@ -311,6 +311,9 @@
   function wholeUnits(p) {
     return p.units.filter(function (u) { return !u.partOf; });
   }
+  function viewLabel(n, smaller) {
+    return 'View ' + n + ' Available Space' + (n > 1 ? 's' : '') + (smaller ? ' and ' + smaller + ' Smaller Size' + (smaller > 1 ? 's' : '') : '');
+  }
   function totalSF(p) {
     return wholeUnits(p).reduce(function (s, u) { return s + (u.sfMax || u.sf); }, 0);
   }
@@ -497,7 +500,7 @@
 
     if (multiUnit) {
       html += '<button class="as-card__expand" data-id="' + p.id + '" aria-expanded="' + (isExpanded ? 'true' : 'false') + '">' +
-        '<span>' + (isExpanded ? 'Hide Spaces' : 'View ' + spaces + ' Available Space' + (spaces > 1 ? 's' : '')) + '</span>' +
+        '<span>' + (isExpanded ? 'Hide Spaces' : viewLabel(spaces, p.units.length - spaces)) + '</span>' +
         '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5L6 7.5L9 4.5"/></svg>' +
         '</button>';
       html += '<div class="as-card__units' + (isExpanded ? ' as-card__units--open' : '') + '">';

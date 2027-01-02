@@ -102,6 +102,8 @@ const tourLink = (p, u) => `<a href="/3d-tours/#/${u.tour}" class="as-tour" aria
 // Listing broker, for a suite that has one: "Exclusive agent" unless agentRole says otherwise (same markup as agentLine in listings.js).
 const agentLine = (u) => `<div class="as-unit__avail as-unit__agent">${esc(u.agentRole || 'Exclusive agent')}: ${esc(u.agent)}</div>`;
 const partLine = (u) => `<div class="as-unit__avail">Smaller option within ${esc(u.partOf)}</div>`;
+// Same wording as viewLabel in listings.js.
+const viewLabel = (n, smaller) => `View ${n} Available Space${n > 1 ? 's' : ''}${smaller ? ` and ${smaller} Smaller Size${smaller > 1 ? 's' : ''}` : ''}`;
 const mailto = (subject) => 'mailto:info@oxfordra.net?subject=Inquiry%20-%20' + encodeURIComponent(subject);
 
 // ── 1. listings.js block ─────────────────────────────────────────────────────
@@ -153,7 +155,7 @@ function card(p) {
   L.push('            </div>');
   if (multi) {
     L.push(`            <button class="as-card__expand" data-id="${p.id}" aria-expanded="false">`);
-    L.push(`              <span>View ${spaces} Available Space${spaces > 1 ? 's' : ''}</span>`);
+    L.push(`              <span>${viewLabel(spaces, p.units.length - spaces)}</span>`);
     L.push(`              ${CHEVRON_SVG}`);
     L.push('            </button>');
     L.push('            <div class="as-card__units">');

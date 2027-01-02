@@ -81,7 +81,7 @@ test('a smaller size inside a listed suite gets its own row and offer but is not
   const html = renderCards(list);
   assert.match(html, />1 Space</);
   assert.match(html, /4,800 SF total/);
-  assert.match(html, /View 1 Available Space</);
+  assert.match(html, /View 1 Available Space and 1 Smaller Size</);
   assert.match(html, /Smaller option within F, I and J/);
   assert.strictEqual(html.split('class="as-unit"').length, 3);
   assert.match(renderSchema(list), /Smaller option within Suite F, I and J/);

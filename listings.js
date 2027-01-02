@@ -185,7 +185,7 @@
           "rate": "$12.50",
           "rateType": "MG",
           "use": "Industrial",
-          "avail": "Available January 2027",
+          "avail": "Available now",
           "tour": "rarig-f-i-j",
           "agent": "Kohr Royer Griffith",
           "agentRole": "Leasing agent"
